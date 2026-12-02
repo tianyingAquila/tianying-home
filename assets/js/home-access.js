@@ -1,88 +1,265 @@
-/* Homepage-only models: no destination page, engine or data fetch. */
+/* 首页双联接入舱轻量演示：零引擎加载，仅交互预览与焦点传递。 */
 (() => {
   'use strict';
-  const terminals = [...document.querySelectorAll('.access-terminal')];
-  if (!terminals.length) return;
-  const fine = matchMedia('(hover: hover) and (pointer: fine)');
-  let peekFrame = 0;
-  const archive = document.querySelector('.archive-array');
-  const ns = 'http://www.w3.org/2000/svg';
-  const svgNode = (name, attrs) => {
-    const node = document.createElementNS(ns, name);
-    for (const [key,value] of Object.entries(attrs)) node.setAttribute(key, value);
-    return node;
-  };
-  const scene = svgNode('svg', {viewBox:'0 0 600 320', preserveAspectRatio:'xMidYMid slice', focusable:'false'});
-  // Fixed local markup; no user data is interpolated into the miniature scene.
-  scene.innerHTML = '<defs><linearGradient id="archive-face" x1="0" y1="0" x2="1" y2=".6"><stop stop-color="#f2ede2"/><stop offset="1" stop-color="#cfc3ab"/></linearGradient><linearGradient id="archive-edge" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#f8f5ee"/><stop offset="1" stop-color="#e3dccf"/></linearGradient></defs>';
-  for (let row = 0; row < 3; row++) for (let col = 0; col < 3; col++) {
-    const x = -45 + col * 205 + row * 35, y = 82 + row * 78;
-    const file = svgNode('g', {class:'archive-file', transform:`translate(${x} ${y})`});
-    file.append(svgNode('path', {class:'archive-shadow', d:'M0 76 140 12 172 26 32 90Z'}));
-    // The hit area stays put while the model lifts, avoiding edge hover jitter.
-    file.append(svgNode('path', {class:'archive-hit', d:'M-13 -17 140 -80 140 12 0 76 -13 70Z'}));
-    const model = svgNode('g', {class:'archive-model'});
-    model.style.setProperty('--boot-step', row * 3 + col);
-    model.append(
-      svgNode('path', {d:'M-13 -6 127 -70 140 -64 0 0Z', fill:'#faf7ef'}),
-      svgNode('path', {d:'M-13 -6 0 0 0 76 -13 70Z', fill:'url(#archive-edge)'}),
-      svgNode('path', {d:'M0 0 140 -64 140 12 0 76Z', fill:'url(#archive-edge)'}),
-      svgNode('path', {d:'M7 4 133 -54 133 8 7 66Z', fill:'url(#archive-face)', stroke:'#d3c8b3', 'stroke-width':'.7'}),
-      svgNode('path', {d:'M7 66V4L133 -54', fill:'none', stroke:'#fffdf5', 'stroke-opacity':'.6'}),
-      svgNode('path', {class:'archive-spine-mark', d:'M-7 20V52'}),
-      svgNode('path', {class:'archive-slot', d:'M41 -22 65 -33 69 -31 45 -20Z'}),
-      svgNode('path', {d:'M14 51 36 41M14 55 29 48', stroke:'#b2a489', 'stroke-width':'.8', opacity:'.6'})
-    );
-    file.append(model); scene.append(file);
+
+  const consoleEl = document.querySelector('.access-console');
+  if (!consoleEl) return;
+
+  const finePointer = matchMedia('(hover: hover) and (pointer: fine)');
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const prefetched = new Set();
+
+  function prefetchPage(href) {
+    if (!href || prefetched.has(href)) return;
+    try {
+      const url = new URL(href, location.href);
+      if (url.origin !== location.origin) return;
+      prefetched.add(href);
+      const link = document.createElement('link');
+      link.rel = 'prefetch';
+      link.as = 'document';
+      link.href = url.href;
+      document.head.appendChild(link);
+    } catch {}
   }
-  archive.append(scene);
-  const cols = 12, rows = 6, mines = new Set([3,10,14,20,29,34,37,44,51,58,64,69]);
-  const board = document.querySelector('.preview-board');
-  const covered = document.createElement('div'), revealed = document.createElement('div');
-  covered.className = 'preview-layer preview-covered';
-  revealed.className = 'preview-layer preview-reveal';
-  for (let i = 0; i < cols * rows; i++) {
-    const cover = document.createElement('span'), cell = document.createElement('span');
-    cover.className = cell.className = 'preview-cell';
-    cover.style.setProperty('--boot-step', Math.floor(i / cols));
-    if (mines.has(i)) {
-      const mine = svgNode('svg', {class:'preview-mine', viewBox:'0 0 24 24', focusable:'false'});
-      mine.innerHTML = '<path d="M12 2v20M2 12h20M5 5l14 14M5 19 19 5"/><circle cx="12" cy="12" r="5.5"/><circle cx="10" cy="10" r="1.4" fill="#eee8dd" stroke="none"/>';
-      cell.append(mine);
-    } else {
-      let count = 0;
-      const x = i % cols, y = Math.floor(i / cols);
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const nx = x + dx, ny = y + dy;
-        if (nx >= 0 && nx < cols && ny >= 0 && ny < rows && mines.has(ny * cols + nx)) count++;
-      }
-      cell.dataset.number = String(count); cell.textContent = count || '';
-    }
-    covered.append(cover); revealed.append(cell);
-  }
-  board.append(covered, revealed);
-  let spotX = 0, spotY = 0;
-  const clearPeek = () => {
-    cancelAnimationFrame(peekFrame); peekFrame = 0;
-    board.classList.remove('is-peeking');
-  };
-  board.addEventListener('pointermove', event => {
-    if (!fine.matches || event.pointerType === 'touch' || document.documentElement.hasAttribute('data-os-leaving')) return;
-    const bounds = board.getBoundingClientRect();
-    spotX = event.clientX - bounds.left - board.clientLeft;
-    spotY = event.clientY - bounds.top - board.clientTop;
-    if (!peekFrame) peekFrame = requestAnimationFrame(() => {
-      board.style.setProperty('--spot-x', spotX + 'px');
-      board.style.setProperty('--spot-y', spotY + 'px');
-      board.classList.add('is-peeking'); peekFrame = 0;
-    });
+
+  consoleEl.querySelectorAll('.access-bay').forEach(bay => {
+    const link = bay.querySelector('.bay-link');
+    if (!link) return;
+    const warm = () => prefetchPage(link.getAttribute('href'));
+    bay.addEventListener('pointerenter', warm, { once: true, passive: true });
+    link.addEventListener('focus', warm, { once: true });
+    bay.addEventListener('pointerdown', warm, { once: true, passive: true });
   });
-  board.addEventListener('pointerleave', clearPeek);
-  board.addEventListener('pointercancel', clearPeek);
-  addEventListener('pageshow', clearPeek);
-  // Scrolling can move the board away without sending a pointerleave event.
-  addEventListener('scroll', clearPeek, {passive:true});
-  addEventListener('blur', clearPeek);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) clearPeek(); });
-  fine.addEventListener('change', clearPeek);
+
+  /* -------------------------------------------------------------- 左舱：立体档案匣 */
+  const archiveBay = consoleEl.querySelector('.access-bay[data-world="archives"]');
+  if (archiveBay) {
+    const ARCHIVE_FILES = [
+      { id: 'P-001', title: 'DeepSeek 余额悬浮小工具' },
+      { id: 'P-002', title: '天鹰个人网站' },
+      { id: 'P-003', title: 'Minecraft 原生 MCP' },
+      { id: 'X-001', title: '莱茵生命' },
+      { id: 'X-013', title: '精密仪器校准' },
+      { id: 'X-020', title: '生态观测' },
+      { id: 'X-028', title: '源石制品的工序' },
+      { id: 'X-034', title: '明日的坐标' },
+      { id: 'X-037', title: '孤星航迹' }
+    ];
+
+    const rail = archiveBay.querySelector('.archive-rail');
+    const cursor = archiveBay.querySelector('.archive-cursor');
+    const readoutCode = archiveBay.querySelector('[data-archive-code]');
+    const readoutName = archiveBay.querySelector('[data-archive-name]');
+    const counter = archiveBay.querySelector('[data-bay-code]');
+    const caption = archiveBay.querySelector('[data-bay-caption]');
+    const stage = archiveBay.querySelector('.bay-stage');
+    const archiveTabs = [...archiveBay.querySelectorAll('[data-archive-jump]')];
+
+    const blades = ARCHIVE_FILES.map((file, index) => {
+      const el = document.createElement('div');
+      el.className = 'archive-blade';
+      el.style.setProperty('--boot-step', String(index));
+      el.innerHTML =
+        '<span class="blade-dot"></span>' +
+        `<span class="blade-code">${file.id}</span>` +
+        '<span class="blade-spine"></span>' +
+        '<span class="blade-notch"></span>';
+      rail.appendChild(el);
+      return el;
+    });
+
+    let restFocus = 1; // 默认高亮 P-002 天鹰个人网站
+    let activeIndex = restFocus;
+    let rafId = 0;
+    let hoverRatio = null;
+
+    function visibleBladeCount() {
+      return window.innerWidth <= 620 ? 7 : blades.length;
+    }
+
+    function syncArchiveTabs(idx) {
+      const group = idx <= 2 ? 0 : idx <= 4 ? 1 : 2;
+      archiveTabs.forEach((tab, i) => {
+        const active = i === group;
+        tab.classList.toggle('is-active', active);
+        tab.setAttribute('aria-pressed', String(active));
+      });
+    }
+
+    function applyArchivePose(ratio, hovering) {
+      const count = visibleBladeCount();
+      const targetPos = hovering ? ratio * (count - 1) : Math.min(restFocus, count - 1);
+      const nearest = Math.max(0, Math.min(count - 1, Math.round(targetPos)));
+      activeIndex = nearest;
+
+      blades.forEach((blade, i) => {
+        if (i >= count) return;
+        const dist = Math.abs(i - targetPos);
+        const pull = hovering
+          ? Math.max(0, Math.exp(-(dist * dist) / 1.45))
+          : (i === nearest ? 0.48 : Math.abs(i - nearest) === 1 ? 0.14 : 0);
+        blade.style.setProperty('--pull', pull.toFixed(3));
+        blade.classList.toggle('is-focus', i === nearest);
+      });
+
+      const file = ARCHIVE_FILES[nearest];
+      archiveBay.dataset.selectedArchive = file.id;
+      syncArchiveTabs(nearest);
+      if (cursor) {
+        const pct = ((nearest + 0.5) / count) * 100;
+        cursor.style.setProperty('--cursor-x', `${pct.toFixed(2)}%`);
+      }
+      if (readoutCode) readoutCode.textContent = file.id;
+      if (readoutName) readoutName.textContent = file.title;
+      if (counter) counter.textContent = hovering ? file.id : '09 FILES';
+      if (caption) {
+        caption.textContent = hovering
+          ? `${file.id} · ${file.title}`
+          : `${file.id} · ${file.title}`;
+      }
+    }
+
+    archiveTabs.forEach(tab => {
+      const pick = () => {
+        restFocus = Number(tab.dataset.archiveJump) || 1;
+        hoverRatio = null;
+        applyArchivePose(0, false);
+      };
+      tab.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        pick();
+      });
+      tab.addEventListener('pointerenter', () => {
+        if (!finePointer.matches || document.documentElement.hasAttribute('data-os-leaving')) return;
+        pick();
+      });
+    });
+
+    applyArchivePose(0, false);
+
+    archiveBay.addEventListener('pointermove', event => {
+      if (!finePointer.matches || event.pointerType === 'touch' || document.documentElement.hasAttribute('data-os-leaving')) return;
+      const rect = stage.getBoundingClientRect();
+      if (event.clientY < rect.top || event.clientY > rect.bottom) return;
+      const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width)));
+      const y = Math.max(0, Math.min(1, (event.clientY - rect.top) / Math.max(1, rect.height)));
+      hoverRatio = x;
+      if (!rafId) {
+        rafId = requestAnimationFrame(() => {
+          rafId = 0;
+          if (!reducedMotion.matches) {
+            stage.style.setProperty('--gx', `${(x * 100).toFixed(1)}%`);
+            stage.style.setProperty('--gy', `${(y * 100).toFixed(1)}%`);
+          }
+          if (hoverRatio !== null) applyArchivePose(hoverRatio, true);
+        });
+      }
+    });
+
+    const resetArchive = () => {
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      hoverRatio = null;
+      stage.style.setProperty('--gx', '50%');
+      if (!archiveBay.classList.contains('is-launching')) {
+        applyArchivePose(0, false);
+      }
+    };
+
+    archiveBay.addEventListener('pointerleave', resetArchive);
+    archiveBay.addEventListener('pointercancel', resetArchive);
+    addEventListener('pageshow', resetArchive);
+    addEventListener('resize', () => applyArchivePose(0, false), { passive: true });
+  }
+
+  /* -------------------------------------------------------------- 右舱：三联卡带机舱 */
+  const gameBay = consoleEl.querySelector('.access-bay[data-world="games"]');
+  if (gameBay) {
+    const GAMES = [
+      { id: 'minesweeper', code: 'G-001', name: '技能扫雷', desc: '技能扫雷 · 三档棋盘与 27 种随机效果' },
+      { id: 'tower', code: 'G-002', name: '网格塔防', desc: '网格塔防 · 四张地图布防与成绩回放' },
+      { id: 'chaos-cards', code: 'G-003', name: '混乱牌战', desc: '混乱牌战 · 197 张卡牌构筑与联机对战' }
+    ];
+
+    const carts = [...gameBay.querySelectorAll('.mini-cart')];
+    const tabs = [...gameBay.querySelectorAll('.bay-tab')];
+    const counter = gameBay.querySelector('[data-bay-code]');
+    const dockCode = gameBay.querySelector('[data-dock-code]');
+    const caption = gameBay.querySelector('[data-bay-caption]');
+    const stage = gameBay.querySelector('.bay-stage');
+
+    let activeGame = 0;
+    let lockedByTab = false;
+    let rafId = 0;
+
+    function setActiveGame(index) {
+      activeGame = (index + GAMES.length) % GAMES.length;
+      const leftIdx = (activeGame + GAMES.length - 1) % GAMES.length;
+      const rightIdx = (activeGame + 1) % GAMES.length;
+
+      carts.forEach((cart, i) => {
+        cart.dataset.slot = i === activeGame ? 'active' : i === leftIdx ? 'left' : 'right';
+      });
+      tabs.forEach((tab, i) => {
+        const isCurrent = i === activeGame;
+        tab.classList.toggle('is-active', isCurrent);
+        tab.setAttribute('aria-pressed', String(isCurrent));
+      });
+
+      const current = GAMES[activeGame];
+      gameBay.dataset.selectedGame = current.id;
+      if (counter) counter.textContent = current.code;
+      if (dockCode) dockCode.textContent = `SLOT 01 / ${current.code}`;
+      if (caption) caption.textContent = current.desc;
+    }
+
+    setActiveGame(0);
+
+    tabs.forEach((tab, i) => {
+      tab.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        lockedByTab = true;
+        setActiveGame(i);
+      });
+      tab.addEventListener('pointerenter', () => {
+        if (!finePointer.matches || document.documentElement.hasAttribute('data-os-leaving')) return;
+        lockedByTab = true;
+        setActiveGame(i);
+      });
+    });
+
+    gameBay.addEventListener('pointermove', event => {
+      if (!finePointer.matches || event.pointerType === 'touch' || document.documentElement.hasAttribute('data-os-leaving')) return;
+      const rect = stage.getBoundingClientRect();
+      const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width)));
+      if (!rafId) {
+        rafId = requestAnimationFrame(() => {
+          rafId = 0;
+          if (!reducedMotion.matches) {
+            stage.style.setProperty('--gx', `${(x * 100).toFixed(1)}%`);
+          }
+          // 鼠标滑过视窗左/中/右三区可自然检视三张卡带（若刚点过按钮则保留锁定直到离开）
+          if (!lockedByTab && event.clientY >= rect.top && event.clientY <= rect.bottom) {
+            const zone = x < 0.28 ? 2 : x > 0.72 ? 1 : 0;
+            if (zone !== activeGame) setActiveGame(zone);
+          }
+        });
+      }
+    });
+
+    const resetGameBay = () => {
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      lockedByTab = false;
+      stage.style.setProperty('--gx', '50%');
+    };
+
+    gameBay.addEventListener('pointerleave', resetGameBay);
+    gameBay.addEventListener('pointercancel', resetGameBay);
+    addEventListener('pageshow', () => {
+      resetGameBay();
+      gameBay.classList.remove('is-launching');
+    });
+  }
 })();

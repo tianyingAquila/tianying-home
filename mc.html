@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MC 冒险服 · Tianying的巢</title>
+  <meta name="description" content="从浮空港出发，挑一座空岛安家。查看八座主题岛、历练诅咒和 Minecraft 模组整合包。">
+  <link rel="canonical" href="https://tianying0.com/mc.html">
+  <link rel="icon" href="favicon.ico">
+  <link rel="stylesheet" href="assets/css/tokens.css?v=6">
+  <link rel="stylesheet" href="assets/css/style.css?v=21">
+  <link rel="stylesheet" href="assets/css/mc.css?v=2">
+  <link rel="stylesheet" href="assets/css/os-shell.css?v=4">
+  <script src="assets/js/os-shell.js?v=4"></script>
+  <script src="assets/js/mc.js?v=1" defer></script>
+</head>
+<body class="mc-page" data-theme="light">
+  <a class="skip" href="#main">跳到正文</a>
+  <header class="site-header">
+    <a class="site-brand" href="index.html">
+      <span class="brand-mark"></span>
+      <span>Tianying的巢</span>
+    </a>
+    <div class="header-actions">
+      <nav class="site-nav-links" aria-label="主导航">
+        <a class="nav-link" href="index.html">首页</a>
+        <a class="nav-link" href="projects.html">项目</a>
+        <a class="nav-link" href="games.html">游戏</a>
+        <a class="nav-link is-current" href="mc.html" aria-current="page">MC 冒险服</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main" class="frame mc-main">
+    <section class="hero" aria-labelledby="title">
+      <div class="hero-text">
+        <p class="game-version">Minecraft Java 1.20.1 <span>Forge 47.4.28</span></p>
+        <h1 id="title">MC 冒险服</h1>
+        <p class="hero-lead">从浮空港出发，<br>挑一座空岛安家。</p>
+        <p class="hero-description">在高空长廊看过八座样板岛后，选一座搬进去。出门探遗迹、学法术、造机械，玩累了就回自己的岛。</p>
+        <div class="hero-actions">
+          <a class="button primary" href="assets/data/mc/mc-adventure-1.5.0.mrpack" download>下载整合包</a>
+          <a class="text-link" href="#join">查看进服步骤</a>
+        </div>
+        <p class="hero-note">PCL2 导入 · 首次安装会下载约 350 MB 的模组 · 白名单服</p>
+        <p id="server-status" class="server-status" role="status" hidden></p>
+      </div>
+      <figure class="harbor">
+        <img src="assets/img/mc/harbor.webp" width="1060" height="592" alt="港口的帆船、码头和山崖上的宅邸" fetchpriority="high">
+        <figcaption>港口原景 <span>现在，它是冒险服的浮空出生地</span></figcaption>
+      </figure>
+    </section>
+
+    <nav class="mc-subnav" aria-label="冒险服章节导航">
+      <span class="mc-subnav-label">本页导览</span>
+      <div class="mc-subnav-links">
+        <a href="#islands">岛屿图鉴</a>
+        <a href="#rules">玩法与诅咒</a>
+        <a class="mc-subnav-join" href="#join">加入服务器</a>
+      </div>
+    </nav>
+
+    <section id="islands" class="islands" aria-labelledby="island-title">
+      <div class="section-head">
+        <div>
+          <h2 id="island-title">八座主题岛</h2>
+          <p>样板岛可以先逛。选好后会生成一座属于你的真岛，岛屿设施也会在那里生效。</p>
+        </div>
+        <div class="island-controls" hidden>
+          <button class="arrow" type="button" data-step="-1" aria-label="上一座岛" aria-controls="island-list">←</button>
+          <button class="arrow" type="button" data-step="1" aria-label="下一座岛" aria-controls="island-list">→</button>
+        </div>
+      </div>
+      <ol id="island-list" class="island-list" tabindex="0" aria-label="八座主题岛，可横向滚动">
+        <li>
+          <img src="assets/img/mc/island-1.webp" width="720" height="560" alt="丰饶岛的木屋和农田" loading="lazy">
+          <div><h3>丰饶之岛</h3><p>超级沃土让田里的作物长得更快。</p></div>
+        </li>
+        <li>
+          <img src="assets/img/mc/island-2.webp" width="720" height="560" alt="唤魔岛的深色法师塔" loading="lazy">
+          <div><h3>唤魔之岛</h3><p>人在附近时，法师塔约每分钟掉落不死图腾和绿宝石。</p></div>
+        </li>
+        <li>
+          <img src="assets/img/mc/island-3.webp" width="720" height="560" alt="熔炉岛的铁匠铺和岩浆" loading="lazy">
+          <div><h3>熔炉之岛</h3><p>四台永燃熔炉免燃料、四倍速，烧炼还有机会掉出额外矿物。</p></div>
+        </li>
+        <li>
+          <img src="assets/img/mc/island-4.webp" width="720" height="560" alt="智慧岛的紫顶图书馆" loading="lazy">
+          <div><h3>智慧之岛</h3><p>用高级附魔灌注台挑词条、改附魔，或花经验修装备。</p></div>
+        </li>
+        <li>
+          <img src="assets/img/mc/island-5.webp" width="720" height="560" alt="星图岛的木架屋与传送门" loading="lazy">
+          <div><h3>星图之岛</h3><p>从家门口去下界、末地和多个模组维度。暮色森林门由水池里的钻石激活。</p></div>
+        </li>
+        <li>
+          <img src="assets/img/mc/island-6.webp" width="720" height="560" alt="生命岛的马厩和围场" loading="lazy">
+          <div><h3>生命之岛</h3><p>牧场动物可以自动繁殖，开关由岛主控制。</p></div>
+        </li>
+        <li>
+          <img src="assets/img/mc/island-7.webp" width="720" height="560" alt="深海岛的灯塔和钓鱼水潭" loading="lazy">
+          <div><h3>深海之岛</h3><p>在灯塔旁的水潭钓鱼，每次有 5% 的机会抽到额外战利品。</p></div>
+        </li>
+        <li>
+          <img src="assets/img/mc/island-8.webp" width="720" height="560" alt="炼金岛的木架屋与玻璃温室" loading="lazy">
+          <div><h3>炼金之岛</h3><p>屋里的祝福按钮可以抽取短时增益，来做客的朋友也能按。</p></div>
+        </li>
+      </ol>
+    </section>
+
+    <section id="rules" class="field-guide" aria-labelledby="rules-title">
+      <div>
+        <h2 id="rules-title">上岛之后</h2>
+        <ul class="rules-list">
+          <li><strong>选岛前先逛逛。</strong> 广场和样板岛有保护。选定后暂不能换岛，朋友可以选同一种。</li>
+          <li><strong>在岛上安家。</strong> 岛主和成员可以在真岛上建造、存取物品。死亡保留物品栏。</li>
+          <li><strong>用指令往返。</strong> <code>/xuandao</code> 选岛，<code>/dao</code> 回岛，<code>/guangchang</code> 回广场。</li>
+          <li><strong>和朋友会合。</strong> 按 <kbd>M</kbd> 看地图上的在线玩家。选岛后可用 <code>/tpa 玩家名</code>，对方输入 <code>/tpaccept</code> 就能传送。</li>
+        </ul>
+      </div>
+      <div class="curse">
+        <h2>历练诅咒</h2>
+        <p>诅咒按有效在线时长计算，先加重再减轻。连续 5 分钟无操作会暂停计时，在游戏里用 <code>/lilian</code> 查当前档位。</p>
+        <details>
+          <summary>查看各时段效果</summary>
+          <table>
+            <thead><tr><th scope="col">有效在线</th><th scope="col">档位</th><th scope="col">打出伤害</th><th scope="col">受到伤害</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">0–1 小时</th><td>1</td><td>−20%</td><td>+20%</td></tr>
+              <tr><th scope="row">1–2 小时</th><td>2</td><td>−30%</td><td>+35%</td></tr>
+              <tr><th scope="row">2–4 小时</th><td>3</td><td>−40%</td><td>+50%</td></tr>
+              <tr><th scope="row">4–8 小时</th><td>4</td><td>−50%</td><td>+70%</td></tr>
+              <tr><th scope="row">8–16 小时</th><td>5</td><td>−60%</td><td>+85%</td></tr>
+              <tr><th scope="row">16–32 小时</th><td>4</td><td>−50%</td><td>+70%</td></tr>
+              <tr><th scope="row">32–64 小时</th><td>3</td><td>−40%</td><td>+50%</td></tr>
+              <tr><th scope="row">64–128 小时</th><td>2</td><td>−30%</td><td>+35%</td></tr>
+              <tr><th scope="row">128–256 小时</th><td>1</td><td>−20%</td><td>+20%</td></tr>
+              <tr><th scope="row">256 小时起</th><td>解除</td><td>正常</td><td>正常</td></tr>
+            </tbody>
+          </table>
+          <p>第 2 档起更容易饿，第 3 档起护甲变弱，第 4 档起血量上限降低。</p>
+        </details>
+      </div>
+    </section>
+
+    <section id="join" class="join" aria-labelledby="join-title">
+      <div class="join-download">
+        <h2 id="join-title">加入服务器</h2>
+        <p>把游戏名发给天鹰，加入白名单后就可以进服。</p>
+        <a class="button primary" href="assets/data/mc/mc-adventure-1.5.0.mrpack" download>下载整合包</a>
+        <p class="pack-meta">v1.5.0 · .mrpack · 74 个模组 · 蓝图投影与生存打印、精致存储和连锁采集</p>
+        <div class="server-address">
+          <div><span>服务器地址</span><code id="server-ip">103.236.91.192</code></div>
+          <button id="copy-ip" class="button secondary" type="button" hidden>复制地址</button>
+        </div>
+        <span id="copy-status" class="visually-hidden" role="status"></span>
+      </div>
+      <ol class="join-steps">
+        <li><strong>在 PCL2 导入整合包</strong><p>把下载好的 <code>.mrpack</code> 拖到启动器窗口，也可以在「下载 → 整合包 → 安装已有整合包」中选它。装好后启动「MC 冒险服」版本。</p></li>
+        <li><strong>把游戏名发给天鹰</strong><p>在启动器里选好账号。用离线登录时，可以取一个 2–16 位英文、数字或下划线的名字。发给天鹰时保留大小写，等白名单加好再连。</p></li>
+        <li><strong>打开多人游戏</strong><p>新玩家看到 SimpleLogin 密码设置时，可以点「R」生成随机密码，再点「完成」。已经进过服的玩家换包时请沿用原来的密码。在多人列表点「MC 冒险服」，进服后在广场按按钮领《冒险服指南》。</p></li>
+      </ol>
+    </section>
+  </main>
+  <footer class="frame footer mc-footer"><a href="index.html">返回 Tianying的巢</a><a href="#title">回到顶部 ↑</a></footer>
+</body>
+</html>

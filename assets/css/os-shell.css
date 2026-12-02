@@ -1,4 +1,9 @@
+body.home-page .site-header,
+body.archive-page .site-header,
+body.games-page .site-header,
+body.mc-page .site-header,
 body .site-header {
+  z-index: 900;
   color: var(--tk-ink);
   background: var(--tk-bone);
   border: 1px solid var(--tk-line);
@@ -35,81 +40,208 @@ body .system-clock {
 .system-clock::before { content: ''; width: 4px; height: 4px; background: var(--tk-accent); }
 .os-readout .system-clock { color: var(--tk-ink); }
 
+/* 弹窗层永远位于公共顶栏之上 */
+body .lightbox,
+body .beian-modal,
+body.archive-page .arc-index {
+  z-index: 960;
+}
+
+/* 顶栏普通导航时的原生跨页过渡 */
 ::view-transition-group(os-header) { animation-duration: 0s; z-index: 2; }
-::view-transition-old(os-header), ::view-transition-new(os-header) { animation-duration: .22s; }
-::view-transition-old(root) { animation: os-nav-out .18s var(--tk-ease-soft) both; }
-::view-transition-new(root) { animation: os-nav-in .32s var(--tk-ease) both; }
-@keyframes os-nav-out { to { opacity: 0; transform: translateY(-6px); } }
-@keyframes os-nav-in { from { opacity: 0; transform: translateY(8px); } }
+::view-transition-old(os-header), ::view-transition-new(os-header) { animation-duration: .2s; }
+::view-transition-old(root) { animation: os-nav-out .16s var(--tk-ease-soft) both; }
+::view-transition-new(root) { animation: os-nav-in .28s var(--tk-ease) both; }
+@keyframes os-nav-out { to { opacity: 0; transform: translateY(-5px); } }
+@keyframes os-nav-in { from { opacity: 0; transform: translateY(6px); } }
 @keyframes os-fade-out { to { opacity: 0; } }
 @keyframes os-fade-in { from { opacity: 0; } }
 
-html[data-os-boot="armed"] :is(.hero,.access-terminals,.site-footer) { opacity: 0; }
-html[data-os-boot="running"] .site-header { animation: os-header-on .35s var(--tk-ease) both; }
-html[data-os-boot="running"] .profile-card { animation: os-panel-on .48s var(--tk-ease) .06s both; }
-html[data-os-boot="running"] .music-card { animation: os-panel-on .48s var(--tk-ease) .14s both; }
-html[data-os-boot="running"] .access-terminals { animation: os-panel-on .4s var(--tk-ease) .2s both; }
-html[data-os-boot="running"] .access-window { animation: os-window-on .6s var(--tk-ease-soft) .24s both; }
-html[data-os-boot="running"] .archive-model { animation: os-file-on .45s var(--tk-ease) calc(.26s + var(--boot-step,0) * .025s) both; }
-html[data-os-boot="running"] .preview-covered .preview-cell { animation: os-cell-on .26s var(--tk-ease-soft) calc(.3s + var(--boot-step,0) * .045s) both; }
-html[data-os-boot="running"] .site-footer { animation: os-panel-on .35s var(--tk-ease-soft) .6s both; }
+/* 首次访问首页的短开场编排 */
+html[data-os-boot="armed"] :is(.hero, .access-console, .site-footer) { opacity: 0; }
+html[data-os-boot="running"] .site-header { animation: os-header-on .32s var(--tk-ease) both; }
+html[data-os-boot="running"] .profile-card { animation: os-panel-on .44s var(--tk-ease) .05s both; }
+html[data-os-boot="running"] .music-card { animation: os-panel-on .44s var(--tk-ease) .12s both; }
+html[data-os-boot="running"] .access-console { animation: os-panel-on .42s var(--tk-ease) .18s both; }
+html[data-os-boot="running"] .archive-blade { animation: os-blade-on .4s var(--tk-ease) calc(.22s + var(--boot-step, 0) * .022s) both; }
+html[data-os-boot="running"] .mini-cart[data-slot="active"] { animation: os-panel-on .42s var(--tk-ease) .26s both; }
+html[data-os-boot="running"] .site-footer { animation: os-panel-on .34s var(--tk-ease-soft) .48s both; }
 @keyframes os-header-on { from { opacity: .4; transform: translateY(-4px); } }
-@keyframes os-panel-on { from { opacity: 0; transform: translateY(6px); } }
-@keyframes os-window-on { from { filter: brightness(.78); } }
-@keyframes os-file-on { from { transform: translateY(12px); opacity: .35; } }
-@keyframes os-cell-on { from { opacity: .15; } }
+@keyframes os-panel-on { from { opacity: 0; transform: translateY(8px); } }
+@keyframes os-blade-on { from { opacity: .25; } }
 
-.os-portal {
+/* ==========================================================================
+   零刹停光学幕帘转场 (.os-curtain)
+   - 与目标页底色完全一致（archives #f6f5f3 / games #f2f0ec）
+   - 仅以 clip-path / transform / opacity 走 GPU 合成，零布局抖动
+   - 位于 .site-header (900) 下方，保证顶栏 4 按钮跨页纹丝不动
+   ========================================================================== */
+.os-curtain {
+  --curtain-bg: #f6f5f3;
+  --curtain-accent: #b4794a;
+  --curtain-grid: rgba(20, 22, 26, 0.045);
   position: fixed;
-  z-index: 1000;
-  overflow: hidden;
-  pointer-events: none;
-  border-radius: 8px;
-  contain: layout paint;
-}
-.os-portal-scene { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-.os-portal-loading {
-  position: absolute;
   inset: 0;
+  z-index: 800;
   display: grid;
   place-items: center;
-  visibility: hidden;
-  color: #fff;
-  background: radial-gradient(ellipse at center, rgba(25,22,18,.22), transparent 65%);
-  font: 600 clamp(42px,6vw,84px)/1.1 var(--tk-sans);
-  letter-spacing: -.025em;
-  text-shadow: 0 2px 18px rgba(20,22,26,.38), 0 1px 3px rgba(20,22,26,.45);
+  background: var(--curtain-bg);
+  pointer-events: none;
+  overflow: hidden;
+  will-change: clip-path, opacity;
 }
-.os-portal.is-loading .os-portal-loading { visibility: visible; }
-.os-portal-loading span {
-  position: relative;
-  color: rgba(255,255,255,.65);
+
+.os-curtain[data-world="games"] {
+  --curtain-bg: #f2f0ec;
+  --curtain-accent: #7060a8;
+  --curtain-grid: rgba(112, 96, 168, 0.055);
 }
-.os-portal-loading span::after {
-  content: attr(data-label);
+
+.os-curtain::before {
+  content: "";
   position: absolute;
   inset: 0;
-  color: transparent;
-  text-shadow: none;
-  background: linear-gradient(90deg, transparent 35%, #fff 48%, transparent 61%);
-  background-size: 250% 100%;
-  background-position: 100% 0;
-  background-clip: text;
-  -webkit-background-clip: text;
+  background-image:
+    linear-gradient(var(--curtain-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--curtain-grid) 1px, transparent 1px);
+  background-size: 72px 72px;
+  mask-image: radial-gradient(ellipse 68% 64% at 50% 50%, #000, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse 68% 64% at 50% 50%, #000, transparent 78%);
 }
-.os-portal.is-loading .os-portal-loading span::after { animation: os-loading-sweep 1.25s linear infinite; }
-@keyframes os-loading-sweep { to { background-position: 0% 0; } }
-.os-portal .access-world { opacity: 1; }
-.os-portal.is-dark .preview-covered .preview-cell { background: linear-gradient(135deg,#d2c9bc,#b7ad9e); border-color: #e7dfd2 #948a7c #948a7c #e7dfd2; }
-.os-portal.is-dark .preview-reveal .preview-cell { background: #d4cbbc; }
-html:is([data-os-leaving],[data-os-arrival]) { pointer-events: none; }
-html[data-os-leaving] .page { opacity: .55; transition: opacity .35s var(--tk-ease-soft); }
-html[data-os-arrival] :is(.arc-stage,.os-stage) { animation: os-scene-settle .48s var(--tk-ease) both; }
-@keyframes os-scene-settle { from { transform: translateY(8px); } }
+
+.os-curtain-axis {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed rgba(20, 22, 26, 0.09);
+  opacity: 0;
+  transition: opacity 0.24s ease;
+}
+
+.os-curtain.is-active .os-curtain-axis {
+  opacity: 1;
+}
+
+.os-curtain-core {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  color: #14161a;
+  opacity: 0;
+  transform: translateY(8px) scale(0.97);
+  transition: opacity 0.22s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.os-curtain.is-active .os-curtain-core {
+  opacity: 1;
+  transform: none;
+}
+
+.os-curtain.is-revealing .os-curtain-core {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.98);
+  transition: opacity 0.16s ease, transform 0.2s ease;
+}
+
+.os-curtain-mark {
+  position: relative;
+  width: 24px;
+  height: 24px;
+}
+
+.os-curtain-mark::before,
+.os-curtain-mark::after {
+  content: "";
+  position: absolute;
+  background: var(--curtain-accent);
+  opacity: 0.78;
+}
+
+.os-curtain-mark::before {
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  margin-left: -0.5px;
+}
+
+.os-curtain-mark::after {
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: 1px;
+  margin-top: -0.5px;
+}
+
+.os-curtain-title {
+  font: 700 13px/1 var(--tk-mono);
+  letter-spacing: 0.24em;
+  color: rgba(20, 22, 26, 0.82);
+  padding-left: 0.24em;
+}
+
+.os-curtain-sub {
+  font: 500 11px/1 var(--tk-sans);
+  letter-spacing: 0.08em;
+  color: rgba(20, 22, 26, 0.48);
+}
+
+.os-curtain-beam {
+  position: relative;
+  width: 148px;
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(20, 22, 26, 0.1);
+  overflow: hidden;
+}
+
+.os-curtain-beam i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 52%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent, var(--curtain-accent), transparent);
+  animation: os-beam-glide 0.95s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes os-beam-glide {
+  from { transform: translateX(-120%); }
+  to { transform: translateX(260%); }
+}
+
+/* 离开首页与进入目标页的承接动势 */
+html:is([data-os-leaving], [data-os-arrival]) {
+  pointer-events: none;
+}
+
+html[data-os-leaving] .page > :not(.access-console) {
+  opacity: 0.52;
+  transition: opacity 0.24s var(--tk-ease-soft);
+}
+
+html[data-os-arrival] :is(.arc-stage, .os-stage) {
+  opacity: 0.01;
+  transform: translateY(10px) scale(0.988);
+}
+
+html[data-os-arrival="revealing"] :is(.arc-stage, .os-stage) {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
 
 @media (prefers-reduced-motion: reduce) {
-  ::view-transition-old(root) { animation: os-fade-out .15s both; }
-  ::view-transition-new(root) { animation: os-fade-in .2s both; }
-  html[data-os-boot="running"] :is(.site-header,.profile-card,.music-card,.access-terminals,.site-footer,.archive-model) { animation-name: os-cell-on; }
-  html[data-os-arrival] :is(.arc-stage,.os-stage) { animation-name: os-cell-on; }
+  ::view-transition-old(root) { animation: os-fade-out .14s both; }
+  ::view-transition-new(root) { animation: os-fade-in .18s both; }
+  html[data-os-boot="running"] :is(.site-header, .profile-card, .music-card, .access-console, .site-footer, .archive-blade, .mini-cart) {
+    animation-name: os-fade-in;
+  }
+  .os-curtain-beam i { animation: none; width: 100%; opacity: 0.55; }
+  html[data-os-arrival] :is(.arc-stage, .os-stage) { transform: none; }
 }

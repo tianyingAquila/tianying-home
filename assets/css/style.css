@@ -1006,9 +1006,6 @@ body[data-theme="light"] .carousel-dot {
   box-shadow: 0 0 12px #34d399;
 }
 
-.footer-icp a {
-  color: var(--muted-2);
-}
 .footer-legal {
   display: flex;
   align-items: center;
@@ -1016,16 +1013,205 @@ body[data-theme="light"] .carousel-dot {
   flex-wrap: wrap;
 }
 
-.footer-gongan a {
+.legal-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-2);
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: color 0.18s ease, background 0.18s ease, border-color 0.18s ease;
 }
 
-.footer-gongan img {
+.legal-trigger:hover {
+  color: var(--text);
+  background: var(--accent-soft);
+  border-color: rgba(180, 121, 74, 0.28);
+}
+
+.beian-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(20, 22, 26, 0.44);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.beian-modal[hidden] {
+  display: none;
+}
+
+.beian-modal.is-open {
+  opacity: 1;
+}
+
+.beian-dialog {
+  width: min(360px, 100%);
+  padding: 20px 22px 18px;
+  border: 1px solid var(--tk-line);
+  border-radius: 14px;
+  background: var(--tk-bone);
+  color: var(--tk-ink);
+  box-shadow: 0 22px 48px rgba(20, 22, 26, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  transform: translateY(8px) scale(0.97);
+  transition: transform 0.22s var(--tk-ease);
+}
+
+.beian-modal.is-open .beian-dialog {
+  transform: none;
+}
+
+.beian-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.beian-head h2 {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+}
+
+.beian-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--tk-line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 19px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+
+.beian-close:hover {
+  color: var(--tk-ink);
+  border-color: var(--tk-accent);
+  background: var(--tk-accent-soft);
+}
+
+.beian-list {
+  display: grid;
+  gap: 8px;
+}
+
+.beian-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid var(--tk-line);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.65);
+  color: var(--tk-ink);
+  font-size: 13px;
+  text-decoration: none;
+  transition: border-color 0.18s ease, background 0.18s ease, transform 0.18s ease;
+}
+
+.beian-item:hover {
+  border-color: var(--tk-accent);
+  background: #ffffff;
+  transform: translateY(-1px);
+}
+
+.beian-tag {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  min-width: 28px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--tk-accent-soft);
+  color: var(--tk-accent);
+  font: 600 10px/1 var(--tk-mono);
+  letter-spacing: 0.04em;
+}
+
+.beian-badge {
+  flex: 0 0 auto;
   display: block;
-  width: 15px;
-  height: auto;
+  width: 16px;
+  height: 17px;
+  margin-inline: 6px;
+}
+
+.beian-code {
+  flex: 1;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.beian-ext {
+  flex: 0 0 auto;
+  color: var(--muted-2);
+  font-size: 13px;
+  transition: transform 0.18s ease, color 0.18s ease;
+}
+
+.beian-item:hover .beian-ext {
+  color: var(--tk-accent);
+  transform: translate(2px, -1px);
+}
+
+.beian-tip {
+  margin: 12px 0 0;
+  color: var(--muted-2);
+  font-size: 11.5px;
+  text-align: center;
+}
+
+body[data-theme="dark"] .beian-dialog {
+  background: #b3aca2;
+  color: #27241f;
+  border-color: rgba(39, 36, 31, 0.24);
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 246, 230, 0.32);
+}
+
+body[data-theme="dark"] .beian-item {
+  background: rgba(236, 229, 218, 0.55);
+  border-color: rgba(39, 36, 31, 0.18);
+  color: #27241f;
+}
+
+body[data-theme="dark"] .beian-item:hover {
+  background: rgba(247, 242, 233, 0.82);
+  border-color: #754826;
+}
+
+body[data-theme="dark"] .beian-tag {
+  background: rgba(117, 72, 38, 0.16);
+  color: #6b4120;
+}
+
+body[data-theme="dark"] .beian-close {
+  border-color: rgba(39, 36, 31, 0.2);
+  color: #454039;
+}
+
+body[data-theme="dark"] .beian-tip {
+  color: #4b453d;
 }
 
 .lightbox {
@@ -1086,6 +1272,10 @@ body[data-theme="light"] .carousel-dot {
     flex-direction: column;
     align-items: flex-start;
     gap: 8px;
+  }
+
+  .legal-trigger {
+    padding-left: 0;
   }
 }
 

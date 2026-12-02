@@ -4,7 +4,7 @@
   const DEFAULT_CONFIG = {
     brand: "Tianying的巢",
     name: "Tianying",
-    intro: "一个codex助力开发的个人小站",
+    intro: "兴趣使然开发的个人小站",
     motto: "月落乌啼霜满天",
     mottos: [
       "月落乌啼霜满天",
@@ -170,12 +170,109 @@
       $("socialLinks").appendChild(link);
     });
     setupSteam();
-    const icp = state.config.icp;
-    if (icp) {
-      $("icpText").innerHTML = `<a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">${escapeHtml(icp)}</a>`;
-    } else {
-      $("icpText").textContent = "";
+  }
+
+  function buildBeianItems() {
+    const list = $("beianList");
+    if (!list) {
+      return;
     }
+    list.replaceChildren();
+
+    const icp = (state.config.icp || "").trim() || ["闽ICP备", "2026037169", "号-1"].join("");
+    if (icp) {
+      const link = document.createElement("a");
+      link.className = "beian-item";
+      link.href = "https://beian.miit.gov.cn/";
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+
+      const tag = document.createElement("span");
+      tag.className = "beian-tag";
+      tag.textContent = "ICP";
+
+      const text = document.createElement("span");
+      text.className = "beian-code";
+      text.textContent = icp;
+
+      const arrow = document.createElement("span");
+      arrow.className = "beian-ext";
+      arrow.setAttribute("aria-hidden", "true");
+      arrow.textContent = "↗";
+
+      link.append(tag, text, arrow);
+      list.appendChild(link);
+    }
+
+    const gonganCode = ["350211", "0200", "2810"].join("");
+    const gonganLink = document.createElement("a");
+    gonganLink.className = "beian-item";
+    gonganLink.href = `https://beian.mps.gov.cn/#/query/webSearch?code=${gonganCode}`;
+    gonganLink.target = "_blank";
+    gonganLink.rel = "noopener noreferrer";
+
+    const badge = document.createElement("img");
+    badge.className = "beian-badge";
+    badge.src = "assets/img/gongan-beian.webp";
+    badge.width = 16;
+    badge.height = 17;
+    badge.alt = "";
+
+    const gonganText = document.createElement("span");
+    gonganText.className = "beian-code";
+    gonganText.textContent = `闽公网安备${gonganCode}号`;
+
+    const gonganArrow = document.createElement("span");
+    gonganArrow.className = "beian-ext";
+    gonganArrow.setAttribute("aria-hidden", "true");
+    gonganArrow.textContent = "↗";
+
+    gonganLink.append(badge, gonganText, gonganArrow);
+    list.appendChild(gonganLink);
+  }
+
+  function setupBeianModal() {
+    const trigger = $("beianTrigger");
+    const modal = $("beianModal");
+    const closeBtn = $("beianClose");
+    const list = $("beianList");
+    if (!trigger || !modal || !closeBtn || !list) {
+      return;
+    }
+
+    const open = () => {
+      buildBeianItems();
+      modal.hidden = false;
+      requestAnimationFrame(() => modal.classList.add("is-open"));
+      document.body.style.overflow = "hidden";
+      closeBtn.focus({ preventScroll: true });
+    };
+
+    const close = () => {
+      if (modal.hidden) {
+        return;
+      }
+      modal.classList.remove("is-open");
+      modal.hidden = true;
+      list.replaceChildren();
+      if ($("lightbox").hidden) {
+        document.body.style.overflow = "";
+      }
+      trigger.focus({ preventScroll: true });
+    };
+
+    trigger.addEventListener("click", open);
+    closeBtn.addEventListener("click", close);
+    modal.addEventListener("click", (event) => {
+      if (event.target === modal) {
+        close();
+      }
+    });
+    document.addEventListener("keydown", (event) => {
+      if (!modal.hidden && event.key === "Escape") {
+        close();
+      }
+    });
   }
 
   function setupSteam() {
@@ -670,6 +767,7 @@
     setupSakura();
     setupUptime();
     setupLightbox();
+    setupBeianModal();
     setupGalleryControls();
 
     try {

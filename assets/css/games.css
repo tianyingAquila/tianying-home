@@ -1,4 +1,4 @@
-html:has(body.games-page) { height:100%; overflow:hidden; }
+html:has(body.games-page) { height:100%; }
 body.games-page {
   --os-purple:var(--tk-program); --os-paper:#f2f0ec; --text:var(--tk-ink); --muted:#686767;
   --glass-border:var(--tk-line); --glass:rgba(250,249,246,.7);

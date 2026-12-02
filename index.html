@@ -13,11 +13,11 @@
     }
   </script>
   <link rel="stylesheet" href="assets/css/tokens.css?v=6">
-  <link rel="stylesheet" href="assets/css/style.css?v=20">
+  <link rel="stylesheet" href="assets/css/style.css?v=21">
   <link rel="stylesheet" href="assets/css/home.css?v=4">
-  <link rel="stylesheet" href="assets/css/home-access.css?v=5">
-  <link rel="stylesheet" href="assets/css/os-shell.css?v=3">
-  <script src="assets/js/os-shell.js?v=3"></script>
+  <link rel="stylesheet" href="assets/css/home-access.css?v=6">
+  <link rel="stylesheet" href="assets/css/os-shell.css?v=4">
+  <script src="assets/js/os-shell.js?v=4"></script>
 </head>
 <body class="home-page" data-theme="light">
   <div class="bg" id="bg"></div>
@@ -34,6 +34,7 @@
         <a class="nav-link is-current" href="index.html" aria-current="page">首页</a>
         <a class="nav-link" href="projects.html">项目</a>
         <a class="nav-link" href="games.html">游戏</a>
+        <a class="nav-link" href="mc.html">MC 冒险服</a>
       </nav>
       <button class="icon-button theme-toggle" id="themeToggle" type="button" aria-label="切换日间和夜间模式" title="切换日间和夜间模式">
         <svg class="icon-sun" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
@@ -53,7 +54,7 @@
         <img class="avatar" id="avatarImg" src="assets/img/avatar.webp" width="300" height="300" alt="头像">
         <div class="profile-content">
           <h1 id="nameText">Tianying</h1>
-          <p class="intro" id="introText">一个正在慢慢长大的个人小站。</p>
+          <p class="intro" id="introText">兴趣使然开发的个人小站</p>
           <p class="sub-intro">一个喜欢折腾电脑、游戏、AI、和各种奇怪想法的人</p>
           <div class="social-links" id="socialLinks"></div>
           <p class="contact-line">邮箱：tianyingden@gmail.com</p>
@@ -85,25 +86,118 @@
       </article>
     </section>
 
-    <section class="access-terminals" aria-label="接入终端">
-      <a class="access-terminal" data-world="archives" href="projects.html" aria-label="进入项目档案">
-        <div class="access-label"><h2>项目档案</h2><span class="access-id"><i></i>ARCHIVE OS</span></div>
-        <div class="access-window" aria-hidden="true">
-          <div class="access-world"><div class="archive-room"></div><div class="archive-array"></div></div>
-          <span class="access-hint">点击任意处进入</span><span class="access-corner"></span>
+    <section class="access-console" aria-label="系统接入终端">
+      <article class="access-bay" data-world="archives">
+        <a class="bay-link" href="projects.html" aria-label="进入项目档案"></a>
+        <div class="bay-head">
+          <div class="bay-title">
+            <h2>项目档案</h2>
+            <span class="bay-badge"><i aria-hidden="true"></i>ARCHIVE OS</span>
+          </div>
+          <span class="bay-counter" data-bay-code>09 FILES</span>
         </div>
-        <div class="access-footer"><p>收进档案里的那些想法</p><span class="access-enter" aria-hidden="true"><b><span class="access-arrow">↗</span><span class="access-go">GO？</span></b></span></div>
-        <span class="access-vents" aria-hidden="true"></span>
-      </a>
-      <a class="access-terminal" data-world="games" href="games.html" aria-label="进入游戏程序">
-        <div class="access-label"><h2>游戏程序</h2><span class="access-id"><i></i>GAME OS</span></div>
-        <div class="access-window" aria-hidden="true">
-          <div class="access-world"><div class="program-room"></div><div class="preview-board"></div></div>
-          <span class="access-hint">点击任意处进入</span><span class="access-corner"></span>
+        <div class="bay-stage" aria-hidden="true">
+          <div class="bay-backdrop"></div>
+          <div class="archive-deck">
+            <div class="archive-readout">
+              <strong data-archive-code>P-002</strong>
+              <span data-archive-name>天鹰个人网站</span>
+            </div>
+            <div class="archive-rail"></div>
+            <div class="archive-scale"><span class="archive-cursor"></span></div>
+          </div>
+          <div class="bay-glass"></div>
         </div>
-        <div class="access-footer"><p>在方格之间，玩一会儿</p><span class="access-enter" aria-hidden="true"><b><span class="access-arrow">↗</span><span class="access-go">GO？</span></b></span></div>
-        <span class="access-vents" aria-hidden="true"></span>
-      </a>
+        <div class="bay-foot">
+          <div class="bay-meta">
+            <p class="bay-caption" data-bay-caption>收录项目与造物的三维档案库</p>
+            <div class="bay-tabs" role="group" aria-label="快速检视档案分组">
+              <button class="bay-tab is-active" type="button" data-archive-jump="1" aria-pressed="true">个人项目</button>
+              <button class="bay-tab" type="button" data-archive-jump="3" aria-pressed="false">机构档案</button>
+              <button class="bay-tab" type="button" data-archive-jump="5" aria-pressed="false">科研卷宗</button>
+            </div>
+          </div>
+          <span class="bay-cta" aria-hidden="true"><span class="bay-cta-text">进入档案</span><span class="bay-cta-arrow">↗</span></span>
+        </div>
+      </article>
+
+      <article class="access-bay" data-world="games">
+        <a class="bay-link" href="games.html" aria-label="进入游戏程序"></a>
+        <div class="bay-head">
+          <div class="bay-title">
+            <h2>游戏程序</h2>
+            <span class="bay-badge"><i aria-hidden="true"></i>GAME OS</span>
+          </div>
+          <span class="bay-counter" data-bay-code>G-001</span>
+        </div>
+        <div class="bay-stage" aria-hidden="true">
+          <div class="bay-backdrop"></div>
+          <div class="cartridge-bay">
+            <div class="cartridge-rack">
+              <div class="mini-cart" data-slot="active">
+                <div class="mini-cart-head"><span>G-001</span><i class="mini-cart-led"></i></div>
+                <div class="mini-cart-name">技能扫雷</div>
+                <div class="mini-cart-screen">
+                  <div class="mini-mines">
+                    <span class="is-open">1</span><span class="is-open is-n2">2</span><span></span><span class="is-open">1</span><span></span><span></span>
+                    <span class="is-open">1</span><span class="is-mark">✦</span><span class="is-open">1</span><span class="is-open is-n2">2</span><span class="is-mark">✦</span><span></span>
+                    <span></span><span class="is-open">1</span><span class="is-open">1</span><span class="is-open">1</span><span></span><span></span>
+                  </div>
+                  <div class="mini-scan-beam"></div>
+                </div>
+                <div class="mini-cart-foot"><span>PUZZLE</span><i class="mini-cart-pins"></i></div>
+              </div>
+
+              <div class="mini-cart" data-slot="right">
+                <div class="mini-cart-head"><span>G-002</span><i class="mini-cart-led"></i></div>
+                <div class="mini-cart-name">网格塔防</div>
+                <div class="mini-cart-screen">
+                  <svg class="mini-tower-svg" viewBox="0 0 180 76" preserveAspectRatio="xMidYMid meet" focusable="false">
+                    <path class="mini-tower-path" d="M12 56 H58 V22 H122 V54 H168"/>
+                    <path class="mini-tower-pulse" d="M12 56 H58 V22 H122 V54 H168"/>
+                    <rect class="mini-tower-node" x="34" y="28" width="12" height="12" rx="2" transform="rotate(45 40 34)"/>
+                    <rect class="mini-tower-node" x="84" y="36" width="12" height="12" rx="2" transform="rotate(45 90 42)"/>
+                    <rect class="mini-tower-node" x="134" y="24" width="12" height="12" rx="2" transform="rotate(45 140 30)"/>
+                    <circle class="mini-tower-core" cx="40" cy="34" r="2.2"/>
+                    <circle class="mini-tower-core" cx="90" cy="42" r="2.2"/>
+                    <circle class="mini-tower-core" cx="140" cy="30" r="2.2"/>
+                  </svg>
+                </div>
+                <div class="mini-cart-foot"><span>STRATEGY</span><i class="mini-cart-pins"></i></div>
+              </div>
+
+              <div class="mini-cart" data-slot="left">
+                <div class="mini-cart-head"><span>G-003</span><i class="mini-cart-led"></i></div>
+                <div class="mini-cart-name">混乱牌战</div>
+                <div class="mini-cart-screen">
+                  <div class="mini-cards-fan">
+                    <span class="mini-card-item"></span>
+                    <span class="mini-card-item"></span>
+                    <span class="mini-card-item"></span>
+                  </div>
+                </div>
+                <div class="mini-cart-foot"><span>CARDS</span><i class="mini-cart-pins"></i></div>
+              </div>
+            </div>
+            <div class="mini-dock">
+              <div class="mini-dock-slot"></div>
+              <div class="mini-dock-meta"><span data-dock-code>SLOT 01 / G-001</span><span>INSERT / EXECUTE</span></div>
+            </div>
+          </div>
+          <div class="bay-glass"></div>
+        </div>
+        <div class="bay-foot">
+          <div class="bay-meta">
+            <p class="bay-caption" data-bay-caption>技能扫雷 · 三档棋盘与 27 种随机效果</p>
+            <div class="bay-tabs" role="group" aria-label="预览游戏程序">
+              <button class="bay-tab is-active" type="button" aria-pressed="true">扫雷</button>
+              <button class="bay-tab" type="button" aria-pressed="false">塔防</button>
+              <button class="bay-tab" type="button" aria-pressed="false">牌战</button>
+            </div>
+          </div>
+          <span class="bay-cta" aria-hidden="true"><span class="bay-cta-text">启动终端</span><span class="bay-cta-arrow">↗</span></span>
+        </div>
+      </article>
     </section>
 
     <section class="recent-games" id="recentGames" hidden>
@@ -181,10 +275,7 @@
       <span id="clockText" class="system-clock">--:--:--</span>
     </div>
     <div class="footer-legal">
-      <div class="footer-icp" id="icpText"></div>
-      <div class="footer-icp footer-gongan">
-        <a href="https://beian.mps.gov.cn/#/query/webSearch?code=35021102002810" target="_blank" rel="noopener noreferrer"><img src="assets/img/gongan-beian.webp" width="62" height="67" alt="">闽公网安备35021102002810号</a>
-      </div>
+      <button class="legal-trigger" id="beianTrigger" type="button" aria-haspopup="dialog" aria-controls="beianModal">备案信息</button>
     </div>
   </footer>
 
@@ -194,8 +285,19 @@
     <p id="lightboxCaption"></p>
   </div>
 
-  <script src="assets/js/main.js?v=16"></script>
-  <script src="assets/js/home-access.js?v=3"></script>
+  <div class="beian-modal" id="beianModal" role="dialog" aria-modal="true" aria-labelledby="beianModalTitle" hidden>
+    <div class="beian-dialog">
+      <div class="beian-head">
+        <h2 id="beianModalTitle">备案信息</h2>
+        <button class="beian-close" id="beianClose" type="button" aria-label="关闭备案信息">×</button>
+      </div>
+      <div class="beian-list" id="beianList"></div>
+      <p class="beian-tip">点击对应编号前往官方系统核验</p>
+    </div>
+  </div>
+
+  <script src="assets/js/main.js?v=17"></script>
+  <script src="assets/js/home-access.js?v=4"></script>
   <script src="assets/js/clock.js?v=2"></script>
 </body>
 </html>

@@ -87,6 +87,20 @@
           throw new Error("档案数据为空");
         }
         state.columns = columns;
+        try {
+          const wanted = sessionStorage.getItem("tianying:initial-archive");
+          sessionStorage.removeItem("tianying:initial-archive");
+          if (wanted) {
+            for (let ci = 0; ci < columns.length; ci += 1) {
+              const ri = columns[ci].entries.findIndex((item) => item && item.id === wanted);
+              if (ri >= 0) {
+                state.col = ci;
+                state.row = ri;
+                break;
+              }
+            }
+          }
+        } catch (err) {}
         if (isSmallScreen()) {
           buildBackground();
           buildForeground();
@@ -176,6 +190,9 @@
             renderTicks();
           },
         });
+        if (state.col !== 0 || state.row !== 0) {
+          stage.selectCell(state.col, state.row, 0, 0, true);
+        }
         stage.setLift(0.9);
         stage.resize();
         window.dispatchEvent(new Event('os:scene-ready'));

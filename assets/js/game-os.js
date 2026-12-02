@@ -11,6 +11,14 @@
     '197 张随从，十类主题卡池。自由构筑、三选一或疯狂模式，与朋友或电脑对战。'
   ];
   let current = 0;
+  try {
+    const wantedGame = sessionStorage.getItem('tianying:initial-game');
+    sessionStorage.removeItem('tianying:initial-game');
+    if (wantedGame) {
+      const idx = cards.findIndex(card => card.dataset.game === wantedGame);
+      if (idx >= 0) current = idx;
+    }
+  } catch {}
   let busy = false;
   let needsResize = false;
   const modules = cards.map((card, index) => ({

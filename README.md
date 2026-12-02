@@ -7,6 +7,7 @@
 | `index.html` | 资料、随笔、留言、照片、Steam状态和音乐 |
 | `projects.html` | 电脑三维档案阵列、手机列表及项目详情 |
 | `games.html` | 扫雷、塔防、混乱牌战的GAME OS入口 |
+| `mc.html` | MC 冒险服介绍、八座主题岛、在线人数和 PCL2 整合包下载 |
 | `minesweeper.html` | 三种棋盘、27个效果的技能扫雷 |
 | `tower.html`、`replay.html` | 四图塔防、成绩详情和按版本回放；当前新局v1.07 |
 | `chaos-cards.html` | 197张随从，自由／三选一／疯狂模式构筑，联机及两档电脑对手；222张独立插画 |
