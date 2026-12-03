@@ -149,6 +149,22 @@
   addEventListener('DOMContentLoaded', () => {
     if (ready) reveal();
 
+    /* 一次性清洗浏览器早期因无 Cache-Control 留下的旧版 HTML 启发式缓存 */
+    try {
+      const cacheKey = 'tianying:html-cache-20261203';
+      if (!localStorage.getItem(cacheKey)) {
+        Promise.allSettled(
+          ['index.html', 'projects.html', 'games.html', 'mc.html'].map(p =>
+            fetch(p, { cache: 'reload', credentials: 'same-origin' })
+          )
+        ).then(results => {
+          if (results.every(r => r.status === 'fulfilled' && r.value.ok)) {
+            try { localStorage.setItem(cacheKey, '1'); } catch {}
+          }
+        });
+      }
+    } catch {}
+
     document.addEventListener('click', async event => {
       const link = event.target.closest('a.bay-link');
       if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || link.target) return;
