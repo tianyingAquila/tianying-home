@@ -54,3 +54,27 @@ test('塔防：当前和各冻结旧版本分段回放都与整段回放一致',
     assert.equal(JSON.stringify(chunks.resultState()), JSON.stringify(single.resultState()), dir || '当前版本');
   }
 });
+
+test('清障协议：同一局整段重放结果一致，后台校验能认出改过的分数', async () => {
+  const { createRequire } = await import('node:module');
+  const require = createRequire(import.meta.url);
+  const E = require('../assets/js/game/purge/engine.js');
+  const { verify } = require('../tools/verify_purge.js');
+  // 一个只看一步的简单机器人：不白挨打就行，确保能走过好几个扇区再结束
+  const s = E.create(E.dailySeed('2026-12-11'), { mode: 'daily', date: '2026-12-11' });
+  for (let n = 0; n < 4000 && s.phase !== 'over'; n++) {
+    if (s.phase === 'choose') { E.act(s, '0'); continue; }
+    let best = 'w', bestV = -Infinity;
+    for (const a of 'urdlpw') {
+      if (!E.legal(s, a)) continue;
+      const c = E.clone(s); E.act(c, a);
+      const v = c.phase === 'over' ? -1e9 : c.player.hp * 100 + c.score - c.enemies.length * 5 + (a === 'w' ? -1 : 0) + ((n * 7 + a.charCodeAt(0)) % 5);
+      if (v > bestV) { bestV = v; best = a; }
+    }
+    E.act(s, best);
+  }
+  assert.equal(s.phase, 'over');
+  const out = verify({ seed: s.seed, mode: 'daily', date: '2026-12-11', actions: s.log, rules: E.RULES });
+  assert.deepEqual(out, Object.assign({ ok: true }, E.summary(s)));
+  assert.equal(verify({ seed: s.seed + 1, mode: 'daily', date: '2026-12-11', actions: s.log }).ok, false);
+});

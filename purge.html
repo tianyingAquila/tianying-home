@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="icon" type="image/x-icon" href="favicon.ico">
+  <title>清障协议 · Tianying的巢</title>
+  <meta name="description" content="Tianying 的小站回合制战术：7×7 扇区里推开、撞碎、借刀清除坏块，敌人每一步都提前标出。">
+  <link rel="stylesheet" href="assets/css/tokens.css?v=6">
+  <link rel="stylesheet" href="assets/css/style.css?v=21">
+  <link rel="stylesheet" href="assets/css/terminal.css?v=2">
+  <link rel="stylesheet" href="assets/css/purge.css?v=1">
+  <link rel="stylesheet" href="assets/css/os-shell.css?v=4">
+  <script src="assets/js/os-shell.js?v=5"></script>
+</head>
+<body class="purge-page" data-theme="light">
+
+  <header class="site-header">
+    <a class="site-brand" href="index.html">
+      <span class="brand-mark"></span>
+      <span>Tianying的巢</span>
+    </a>
+    <div class="header-actions">
+      <nav class="site-nav-links" aria-label="主导航">
+        <a class="nav-link" href="index.html">首页</a>
+        <a class="nav-link" href="projects.html">项目</a>
+        <a class="nav-link is-current" href="games.html" aria-current="page">游戏</a>
+        <a class="nav-link" href="mc.html">MC 冒险服</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="pg-stage" id="pgStage">
+    <div class="term-head">
+      <div class="term-brand">
+        <strong>TIANYING PURGE</strong>
+        <span>SECTOR MAINTENANCE</span>
+        <strong>PURGE OS</strong>
+      </div>
+      <div class="term-tools">
+        <a class="pg-back" href="games.html">← 游戏终端</a>
+        <div class="term-readout">
+          <span class="term-clock system-clock" id="termClock">--:--:--</span>
+          <span class="term-status" id="pgStatus">正在准备…</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 两种开局：随机种子，或者今天所有人同一套扇区 -->
+    <nav class="pg-modes" id="pgModes" aria-label="选择模式">
+      <button class="pg-mode is-active" type="button" data-mode="free">
+        <span class="pg-mode-no">01</span>
+        <span class="pg-mode-body"><span class="pg-mode-name">随机扇区<i>RANDOM</i></span><span class="pg-mode-desc">每局新种子，打到信号中断为止</span></span>
+      </button>
+      <button class="pg-mode" type="button" data-mode="daily">
+        <span class="pg-mode-no">02</span>
+        <span class="pg-mode-body"><span class="pg-mode-name">每日挑战<i id="pgDailyDate">DAILY</i></span><span class="pg-mode-desc">今天所有人同一套扇区，可以反复挑战</span></span>
+      </button>
+    </nav>
+
+    <div class="pg-layout">
+      <section class="pg-field">
+        <div class="pg-hud">
+          <div class="pg-hud-item">
+            <span class="pg-hud-label">SECTOR</span>
+            <span class="pg-hud-value" id="pgSector">01</span>
+          </div>
+          <div class="pg-hud-item" id="pgHpBox">
+            <span class="pg-hud-label">INTEGRITY</span>
+            <span class="pg-hud-value pg-pips" id="pgHp" aria-label="生命"></span>
+          </div>
+          <div class="pg-hud-item">
+            <span class="pg-hud-label">PULSE</span>
+            <span class="pg-hud-value pg-pips is-charge" id="pgCharge" aria-label="脉冲充能"></span>
+          </div>
+          <div class="pg-hud-item">
+            <span class="pg-hud-label">SCORE</span>
+            <span class="pg-hud-value" id="pgScore">0</span>
+          </div>
+          <div class="pg-hud-item">
+            <span class="pg-hud-label">TURN</span>
+            <span class="pg-hud-value"><span id="pgTurn">000</span><small> · <span id="pgTime">00:00</span></small></span>
+          </div>
+
+          <div class="pg-hud-spacer"></div>
+
+          <div class="pg-hud-actions">
+            <button class="pg-btn" id="pgPulse" type="button" title="推开周围八格的敌人（空格）">脉冲 <kbd>SPACE</kbd></button>
+            <button class="pg-btn ghost" id="pgWait" type="button" title="原地待机一回合（Z）">待机 <kbd>Z</kbd></button>
+            <button class="pg-btn ghost" id="pgNew" type="button">新一局</button>
+          </div>
+        </div>
+
+        <div class="pg-canvas-box" id="pgCanvasBox">
+          <canvas id="pgBoard" aria-label="清障协议扇区"></canvas>
+
+          <!-- 扇区清空后的三选一补丁，盖在棋盘上 -->
+          <div class="pg-choice" id="pgChoice" hidden>
+            <p class="pg-choice-eyebrow" id="pgChoiceEyebrow">SECTOR CLEARED</p>
+            <h3 class="pg-choice-title" id="pgChoiceTitle">扇区清空 · 选择一个补丁</h3>
+            <div class="pg-choice-list" id="pgChoiceList"></div>
+          </div>
+        </div>
+
+        <p class="pg-hint" id="pgHint" aria-live="polite">方向键 / WASD 移动，撞向敌人就是推击 · 空格 脉冲 · Z 待机</p>
+
+        <section class="pg-card pg-board" id="pgBoardCard">
+          <h3 class="pg-card-title">
+            <span>记录榜</span>
+            <span class="pg-board-tabs" role="tablist">
+              <button class="pg-board-tab is-active" data-tab="daily" type="button" role="tab" aria-selected="true">今日挑战</button>
+              <button class="pg-board-tab" data-tab="rank" type="button" role="tab" aria-selected="false">最高</button>
+              <button class="pg-board-tab" data-tab="latest" type="button" role="tab" aria-selected="false">最新</button>
+            </span>
+          </h3>
+          <p class="pg-board-rule" id="pgBoardRule">排名依据：分数 → 扇区 → 回合数（越少越好）</p>
+          <ol class="pg-board-list" id="pgBoardList"></ol>
+          <p class="pg-board-state" id="pgBoardState">正在读取记录…</p>
+        </section>
+      </section>
+
+      <aside class="pg-side">
+        <section class="pg-card">
+          <h3 class="pg-card-title"><span>巡检规则</span><span class="pg-card-note">RULES</span></h3>
+          <ul class="pg-rules">
+            <li>敌人的下一步都提前标在地上：<b class="is-alert">红格</b>会挨打，箭头是它要去的地方。</li>
+            <li>撞向敌人是<b>推击</b>：打 1 点并推后一格；撞上墙或别的敌人再加伤害，推进<b>断层</b>直接坠落。</li>
+            <li>被推开的敌人这回合动作作废。让敌人打中敌人算<b>借刀</b>，分更高。</li>
+            <li>清空扇区后走进<b class="is-gold">出口</b>，回复 1 点并三选一补丁。</li>
+            <li>一个扇区拖过 30 回合会来<b class="is-alert">超时增援</b>（不计分），60 回合起信号衰减、每 5 回合扣 1 点。</li>
+          </ul>
+        </section>
+
+        <section class="pg-card">
+          <h3 class="pg-card-title"><span>已装补丁</span><span class="pg-card-note" id="pgPatchCount">0</span></h3>
+          <ul class="pg-patch-list" id="pgPatchList"></ul>
+        </section>
+
+        <section class="pg-card">
+          <h3 class="pg-card-title"><span>敌军识别</span></h3>
+          <ul class="pg-legend" id="pgLegend"></ul>
+        </section>
+
+        <section class="pg-card">
+          <h3 class="pg-card-title"><span>战报</span><span class="pg-card-note">LOG</span></h3>
+          <ol class="pg-log" id="pgLog"></ol>
+        </section>
+      </aside>
+    </div>
+
+    <p class="pg-foot">POWERED BY TIANYING ARCHIVE <span class="pg-foot-rule" aria-hidden="true"></span></p>
+  </main>
+
+  <div class="pg-modal" id="pgResult" hidden>
+    <div class="pg-modal-card" role="dialog" aria-modal="true" aria-label="本局结算">
+      <p class="pg-modal-eyebrow" id="pgResultEyebrow">SIGNAL LOST</p>
+      <h3 class="pg-modal-title" id="pgResultTitle">巡检中断</h3>
+      <p class="pg-modal-sub" id="pgResultSub"></p>
+      <div class="pg-result-stats" id="pgResultStats"></div>
+      <form class="pg-save" id="pgSave">
+        <input id="pgSaveName" type="text" maxlength="12" placeholder="留个名字（最多 12 字）" autocomplete="nickname">
+        <button class="pg-btn primary" id="pgSaveBtn" type="submit">保存成绩</button>
+      </form>
+      <p class="pg-save-status" id="pgSaveStatus" role="status"></p>
+      <div class="pg-modal-actions">
+        <button class="pg-btn primary" id="pgRestart" type="button">再来一局</button>
+        <button class="pg-btn ghost" id="pgResultClose" type="button">查看战场</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="pg-modal" id="pgConfirm" hidden>
+    <div class="pg-modal-card" role="dialog" aria-modal="true" aria-label="放弃当前这局">
+      <p class="pg-modal-eyebrow">ABORT RUN</p>
+      <h3 class="pg-modal-title is-ink" id="pgConfirmTitle">开新的一局？</h3>
+      <p class="pg-modal-sub">当前这局还没结束，开新局后进度不会保留。</p>
+      <div class="pg-modal-actions">
+        <button class="pg-btn primary" id="pgConfirmYes" type="button">开新局</button>
+        <button class="pg-btn ghost" id="pgConfirmNo" type="button">继续这局</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="assets/js/clock.js?v=2"></script>
+  <script src="assets/js/game/purge/engine.js?v=1"></script>
+  <script src="assets/js/game/purge/ui.js?v=1"></script>
+</body>
+</html>

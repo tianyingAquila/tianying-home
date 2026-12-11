@@ -4,11 +4,12 @@
   const cards = [...document.querySelectorAll('.os-module')];
   const progress = document.querySelector('.dock-progress');
   const status = document.getElementById('osStatus');
-  const names = ['技能扫雷', '网格塔防', '混乱牌战'];
+  const names = ['技能扫雷', '网格塔防', '混乱牌战', '清障协议'];
   const descriptions = [
     '三档棋盘，27 个正负面效果随机上身。连锁结算、三次提示、成绩上榜。',
     '四张地图：回廊、交错、汇流、螺旋。防御塔三级强化，末段波次逐步强化。',
-    '197 张随从，十类主题卡池。自由构筑、三选一或疯狂模式，与朋友或电脑对战。'
+    '197 张随从，十类主题卡池。自由构筑、三选一或疯狂模式，与朋友或电脑对战。',
+    '7×7 回合战术：敌人先亮出下一步，你推、撞、引爆它们清空扇区。每日挑战同一张图比分数。'
   ];
   let current = 0;
   try {
