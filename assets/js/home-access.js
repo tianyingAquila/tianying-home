@@ -173,13 +173,14 @@
     addEventListener('resize', () => applyArchivePose(0, false), { passive: true });
   }
 
-  /* -------------------------------------------------------------- 右舱：三联卡带机舱 */
+  /* -------------------------------------------------------------- 右舱：四联卡带机舱 */
   const gameBay = consoleEl.querySelector('.access-bay[data-world="games"]');
   if (gameBay) {
     const GAMES = [
       { id: 'minesweeper', code: 'G-001', name: '技能扫雷', desc: '技能扫雷 · 三档棋盘与 27 种随机效果' },
       { id: 'tower', code: 'G-002', name: '网格塔防', desc: '网格塔防 · 四张地图布防与成绩回放' },
-      { id: 'chaos-cards', code: 'G-003', name: '混乱牌战', desc: '混乱牌战 · 197 张卡牌构筑与联机对战' }
+      { id: 'chaos-cards', code: 'G-003', name: '混乱牌战', desc: '混乱牌战 · 197 张卡牌构筑与联机对战' },
+      { id: 'purge', code: 'G-004', name: '清障协议', desc: '清障协议 · 7×7 回合战术与每日挑战' }
     ];
 
     const carts = [...gameBay.querySelectorAll('.mini-cart')];
@@ -199,7 +200,7 @@
       const rightIdx = (activeGame + 1) % GAMES.length;
 
       carts.forEach((cart, i) => {
-        cart.dataset.slot = i === activeGame ? 'active' : i === leftIdx ? 'left' : 'right';
+        cart.dataset.slot = i === activeGame ? 'active' : i === leftIdx ? 'left' : i === rightIdx ? 'right' : 'back';
       });
       tabs.forEach((tab, i) => {
         const isCurrent = i === activeGame;
@@ -240,9 +241,9 @@
           if (!reducedMotion.matches) {
             stage.style.setProperty('--gx', `${(x * 100).toFixed(1)}%`);
           }
-          // 鼠标滑过视窗左/中/右三区可自然检视三张卡带（若刚点过按钮则保留锁定直到离开）
+          // 鼠标滑过视窗四区可自然检视四张卡带（若刚点过按钮则保留锁定直到离开）
           if (!lockedByTab && event.clientY >= rect.top && event.clientY <= rect.bottom) {
-            const zone = x < 0.28 ? 2 : x > 0.72 ? 1 : 0;
+            const zone = Math.min(GAMES.length - 1, Math.floor(x * GAMES.length));
             if (zone !== activeGame) setActiveGame(zone);
           }
         });

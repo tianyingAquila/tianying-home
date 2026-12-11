@@ -92,6 +92,8 @@
 
   async function select(index) {
     if (busy || body.dataset.osState !== 'selecting' || index === current) return;
+    const stage = document.querySelector('.os-stage');
+    if (stage) stage.scrollLeft = 0;
     busy = true;
     const old = cards[current];
     old.classList.add('is-departing');

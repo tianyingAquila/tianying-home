@@ -430,7 +430,7 @@ body.purge-page .site-header { z-index: 40; }
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
   column-gap: var(--tk-gap-5);
 }
 
@@ -571,6 +571,10 @@ html.pg-embedded { scrollbar-gutter: stable; overflow-y: scroll; scroll-behavior
 
 @media (max-width: 620px) {
   .pg-stage { padding: 0 var(--tk-gap-3) var(--tk-gap-5); }
+  .term-head { flex-wrap: wrap; gap: 10px 12px; }
+  .term-tools { width: 100%; justify-content: space-between; align-items: baseline; gap: 8px; white-space: normal; }
+  .term-readout { min-width: 0; align-items: flex-end; text-align: right; }
+  .term-status { font-size: 10px; letter-spacing: 0.04em; }
   .pg-modes { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .pg-mode { padding: 6px 10px; gap: 8px; }
   .pg-mode-desc { display: none; }

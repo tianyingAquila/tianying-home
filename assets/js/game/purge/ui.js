@@ -1401,11 +1401,13 @@
         return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
       }
     };
-    window.addEventListener('load', () => {
+    const onReady = () => {
       layout();
       setActive(false);
       resolveReady();
-    });
+    };
+    if (document.readyState === 'complete') { onReady(); }
+    else { window.addEventListener('load', onReady, { once: true }); }
   }
 
   /* ------------------------------------------------------------ 启动 */

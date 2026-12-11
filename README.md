@@ -26,6 +26,6 @@ node --test tests/smoke.test.mjs
 
 样式与脚本修改需更新对应页面的缓存参数；旧塔防versions和patches是历史成绩的运行依赖，保持冻结。`tests/smoke.test.mjs` 只做冒烟：牌战能打完一局、塔防新旧版本回放一致、清障协议整局重放一致。
 
-清障协议榜单需要服务端提供两个接口（尚未接入，前台读取失败时显示本机最好成绩）：`GET api.php?action=pg_scores` 返回 `{ok:true,data:[{name,mode,date,score,sector,kills,turns,timeMs,createdAt}]}`；`POST api.php?action=pg_score` 提交 `{name,submissionId,rules,mode,seed,date,actions,score,sector,kills,turns,timeMs}`，成功返回 `{ok:true,data:更新后的榜单}`，失败返回 `{ok:false,error}`。服务端用 `node tools/verify_purge.js`（标准输入传 seed、mode、date、actions）重放整局，确认 `over` 为 true，再把输出的分数、扇区、击毁、回合与提交值比对；每日挑战会同时核对种子是否属于该日期。规则改动需要升级 `RULES` 版本，旧成绩按旧规则校验。
+清障协议榜单接口约定（读取失败时前台回退显示本机最好成绩）：`GET api.php?action=pg_scores` 返回 `{ok:true,data:[{id,name,mode,date,score,sector,kills,turns,timeMs,rules,createdAt}]}`；`POST api.php?action=pg_score` 提交 `{name,submissionId,rules,mode,seed,date,actions,score,sector,kills,turns,timeMs}`，成功返回 `{ok:true,data:更新后的榜单}`，失败返回 `{ok:false,error}`。服务端按 `seed + actions` 重放整局，确认 `over` 为 true，再把输出的分数、扇区、击毁、回合与提交值比对；每日挑战会同时核对种子是否属于该日期。规则改动需要升级 `RULES` 版本。
 
 本仓库包含页面、assets、tests和tools，不包含整个网站的服务端及运行数据。项目档案参考RhineLabUI，许可见 `assets/data/RHINELABUI-LICENSE.txt`。
