@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <link rel="icon" type="image/x-icon" href="favicon.ico">
   <title>清障协议 · Tianying的巢</title>
-  <meta name="description" content="Tianying 的小站回合制战术：7×7 扇区里推开、撞碎、借刀清除坏块，敌人每一步都提前标出。">
+  <meta name="description" content="Tianying 的小站回合制战术：7×7 或 7×14 扇区里推开、撞碎、借刀清除坏块，敌人每一步都提前标出。">
   <link rel="stylesheet" href="assets/css/tokens.css?v=6">
   <link rel="stylesheet" href="assets/css/style.css?v=21">
   <link rel="stylesheet" href="assets/css/terminal.css?v=2">
-  <link rel="stylesheet" href="assets/css/purge.css?v=2">
+  <link rel="stylesheet" href="assets/css/purge.css?v=3">
   <link rel="stylesheet" href="assets/css/os-shell.css?v=4">
   <script src="assets/js/os-shell.js?v=5"></script>
 </head>
@@ -46,15 +46,15 @@
       </div>
     </div>
 
-    <!-- 两种开局：随机种子，或者今天所有人同一套扇区 -->
+    <!-- 两种地图每局都用独立随机种子 -->
     <nav class="pg-modes" id="pgModes" aria-label="选择模式">
-      <button class="pg-mode is-active" type="button" data-mode="free">
+      <button class="pg-mode is-active" type="button" data-mode="small" aria-pressed="true">
         <span class="pg-mode-no">01</span>
-        <span class="pg-mode-body"><span class="pg-mode-name">随机扇区<i>RANDOM</i></span><span class="pg-mode-desc">每局新种子，打到信号中断为止</span></span>
+        <span class="pg-mode-body"><span class="pg-mode-name">小地图<i>7×7</i></span><span class="pg-mode-desc">49 格 · 紧凑交锋</span></span>
       </button>
-      <button class="pg-mode" type="button" data-mode="daily">
+      <button class="pg-mode" type="button" data-mode="large" aria-pressed="false">
         <span class="pg-mode-no">02</span>
-        <span class="pg-mode-body"><span class="pg-mode-name">每日挑战<i id="pgDailyDate">DAILY</i></span><span class="pg-mode-desc">今天所有人同一套扇区，可以反复挑战</span></span>
+        <span class="pg-mode-body"><span class="pg-mode-name">大地图<i>7×14</i></span><span class="pg-mode-desc">98 格 · 双倍纵深</span></span>
       </button>
     </nav>
 
@@ -104,19 +104,24 @@
 
         <p class="pg-hint" id="pgHint" aria-live="polite">方向键 / WASD 移动，撞向敌人就是推击 · 空格 脉冲 · Z 待机</p>
 
-        <section class="pg-card pg-board" id="pgBoardCard">
-          <h3 class="pg-card-title">
-            <span>记录榜</span>
-            <span class="pg-board-tabs" role="tablist">
-              <button class="pg-board-tab is-active" data-tab="daily" type="button" role="tab" aria-selected="true">今日挑战</button>
-              <button class="pg-board-tab" data-tab="rank" type="button" role="tab" aria-selected="false">最高</button>
-              <button class="pg-board-tab" data-tab="latest" type="button" role="tab" aria-selected="false">最新</button>
-            </span>
-          </h3>
-          <p class="pg-board-rule" id="pgBoardRule">排名依据：分数 → 扇区 → 回合数（越少越好）</p>
-          <ol class="pg-board-list" id="pgBoardList"></ol>
-          <p class="pg-board-state" id="pgBoardState">正在读取记录…</p>
-        </section>
+      </section>
+
+      <section class="pg-card pg-installed">
+        <h3 class="pg-card-title"><span>已装补丁</span><span class="pg-card-note" id="pgPatchCount">0</span></h3>
+        <ul class="pg-patch-list" id="pgPatchList"></ul>
+      </section>
+
+      <section class="pg-card pg-board" id="pgBoardCard">
+        <h3 class="pg-card-title">
+          <span>记录榜</span>
+          <span class="pg-board-tabs" role="tablist">
+            <button class="pg-board-tab is-active" data-tab="rank" type="button" role="tab" aria-selected="true">最高</button>
+            <button class="pg-board-tab" data-tab="latest" type="button" role="tab" aria-selected="false">最新</button>
+          </span>
+        </h3>
+        <p class="pg-board-rule" id="pgBoardRule">排名依据：分数 → 扇区 → 回合数（越少越好）</p>
+        <ol class="pg-board-list" id="pgBoardList"></ol>
+        <p class="pg-board-state" id="pgBoardState">正在读取记录…</p>
       </section>
 
       <aside class="pg-side">
@@ -124,16 +129,11 @@
           <h3 class="pg-card-title"><span>巡检规则</span><span class="pg-card-note">RULES</span></h3>
           <ul class="pg-rules">
             <li>敌人的下一步都提前标在地上：<b class="is-alert">红格</b>会挨打，箭头是它要去的地方。</li>
-            <li>撞向敌人是<b>推击</b>：打 1 点并推后一格；撞上墙或别的敌人再加伤害，推进<b>断层</b>直接坠落。</li>
+            <li>撞向敌人是<b>推击</b>：打 1 点并推后一格；撞上墙或别的敌人再加伤害，推进<b>尖刺坑</b>直接坠落。</li>
             <li>被推开的敌人这回合动作作废。让敌人打中敌人算<b>借刀</b>，分更高。</li>
             <li>清空扇区后走进<b class="is-gold">出口</b>，回复 1 点并三选一补丁。</li>
-            <li>一个扇区拖过 30 回合会来<b class="is-alert">超时增援</b>（不计分），60 回合起信号衰减、每 5 回合扣 1 点。</li>
+            <li id="pgTiming"></li>
           </ul>
-        </section>
-
-        <section class="pg-card">
-          <h3 class="pg-card-title"><span>已装补丁</span><span class="pg-card-note" id="pgPatchCount">0</span></h3>
-          <ul class="pg-patch-list" id="pgPatchList"></ul>
         </section>
 
         <section class="pg-card">
@@ -182,7 +182,7 @@
   </div>
 
   <script src="assets/js/clock.js?v=2"></script>
-  <script src="assets/js/game/purge/engine.js?v=1"></script>
-  <script src="assets/js/game/purge/ui.js?v=2"></script>
+  <script src="assets/js/game/purge/engine.js?v=3"></script>
+  <script src="assets/js/game/purge/ui.js?v=4"></script>
 </body>
 </html>

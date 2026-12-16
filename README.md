@@ -11,7 +11,7 @@
 | `minesweeper.html` | 三种棋盘、27个效果的技能扫雷 |
 | `tower.html`、`replay.html` | 四图塔防、成绩详情和按版本回放；当前新局v1.07 |
 | `chaos-cards.html` | 197张随从，自由／三选一／疯狂模式构筑，联机及两档电脑对手；222张独立插画 |
-| `purge.html` | 7×7回合战术「清障协议」：敌人先亮出下一步，推、撞、借刀清空扇区，三选一补丁；随机扇区与每日挑战；规则p1.0 |
+| `purge.html` | 7×7 小地图与 7×14 大地图回合战术「清障协议」：敌人先亮出下一步，推、撞、借刀清空扇区，三选一补丁；每局随机生成，分图排行；规则 p1.2 |
 
 ## 预览与检查
 
@@ -26,6 +26,6 @@ node --test tests/smoke.test.mjs
 
 样式与脚本修改需更新对应页面的缓存参数；旧塔防versions和patches是历史成绩的运行依赖，保持冻结。`tests/smoke.test.mjs` 只做冒烟：牌战能打完一局、塔防新旧版本回放一致、清障协议整局重放一致。
 
-清障协议榜单接口约定（读取失败时前台回退显示本机最好成绩）：`GET api.php?action=pg_scores` 返回 `{ok:true,data:[{id,name,mode,date,score,sector,kills,turns,timeMs,rules,createdAt}]}`；`POST api.php?action=pg_score` 提交 `{name,submissionId,rules,mode,seed,date,actions,score,sector,kills,turns,timeMs}`，成功返回 `{ok:true,data:更新后的榜单}`，失败返回 `{ok:false,error}`。服务端按 `seed + actions` 重放整局，确认 `over` 为 true，再把输出的分数、扇区、击毁、回合与提交值比对；每日挑战会同时核对种子是否属于该日期。规则改动需要升级 `RULES` 版本。
+清障协议榜单接口约定（读取失败时前台回退显示本机最好成绩）：`GET api.php?action=pg_scores` 返回 `{ok:true,data:[{id,name,mode,score,sector,kills,turns,timeMs,rules,createdAt}]}`；`POST api.php?action=pg_score` 提交 `{name,submissionId,rules,mode,seed,actions,score,sector,kills,turns,timeMs}`，成功返回 `{ok:true,data:更新后的榜单}`，失败返回 `{ok:false,error}`。服务端按 `mode + seed + actions` 重放整局，确认 `over` 为 true，再把输出的分数、扇区、击毁、回合与提交值比对；`mode` 仅接受 `small` 或 `large`。规则改动需要升级 `RULES` 版本。
 
 本仓库包含页面、assets、tests和tools，不包含整个网站的服务端及运行数据。项目档案参考RhineLabUI，许可见 `assets/data/RHINELABUI-LICENSE.txt`。

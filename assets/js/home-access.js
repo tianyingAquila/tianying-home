@@ -180,7 +180,7 @@
       { id: 'minesweeper', code: 'G-001', name: '技能扫雷', desc: '技能扫雷 · 三档棋盘与 27 种随机效果' },
       { id: 'tower', code: 'G-002', name: '网格塔防', desc: '网格塔防 · 四张地图布防与成绩回放' },
       { id: 'chaos-cards', code: 'G-003', name: '混乱牌战', desc: '混乱牌战 · 197 张卡牌构筑与联机对战' },
-      { id: 'purge', code: 'G-004', name: '清障协议', desc: '清障协议 · 7×7 回合战术与每日挑战' }
+      { id: 'purge', code: 'G-004', name: '清障协议', desc: '清障协议 · 7×7 / 7×14 双地图回合战术' }
     ];
 
     const carts = [...gameBay.querySelectorAll('.mini-cart')];

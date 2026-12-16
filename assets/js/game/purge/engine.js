@@ -4,9 +4,9 @@
    浏览器里挂在 window.PurgeEngine；Node 里 require() 即可，后台可以拿它
    重放玩家提交的操作串来核对分数（见 tools/verify_purge.js）。
 
-   操作串：每回合一个字符
+   操作串：每次行动一个字符（首回合可连续走多步）
      u r d l  向上/右/下/左移动；撞到敌人就是推击
-     p        脉冲（推开周围八格）
+     p        脉冲（基础八格；广域补丁扩至十二格）
      w        待机
      0 1 2    扇区清空后三选一补丁
    规则改动会让旧操作串重放出不同结果，所以改规则必须升 RULES。 */
@@ -17,18 +17,30 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  var RULES = "p1.0";
-  var N = 7;
+  var RULES = "p1.2";
+  var COLS = 7;
+  var MAPS = {
+    small: { name: "小地图", rows: 7, overtime: 42, decay: 72 },
+    large: { name: "大地图", rows: 14, overtime: 56, decay: 86 }
+  };
   var FLOOR = 0, WALL = 1, PIT = 2;
   var DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
   var DIR_KEYS = "urdl";
   var RING = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
 
+  var DIAGONALS = RING.filter(function (o) { return o[0] !== 0 && o[1] !== 0; });
+  var DOUBLE_CROSS = DIRS.map(function (o) { return [o[0] * 2, o[1] * 2]; });
+  var DIAMOND = RING.concat(DOUBLE_CROSS);
+  var ATTACK_DAMAGE = { strike: 1, beam: 1, sweep: 1, diagonal: 2, hopmine: 1, blade: 1 };
+
   var ENEMIES = {
     crawler: { name: "爬虫", en: "CRAWLER", hp: 1, note: "追着你走，贴身后锁定你脚下这一格" },
     lancer: { name: "射线", en: "LANCER", hp: 1, note: "同一行列且无墙阻隔时发射贯穿射线，之后充能一回合" },
     bomber: { name: "炸弹", en: "BOMBER", hp: 1, note: "靠近后引爆周围 3×3；被打爆也会立刻炸开" },
-    brute: { name: "重装", en: "BRUTE", hp: 3, note: "推不动，撞一次掉一格血；横扫三格，每动一次歇一回合" }
+    brute: { name: "重装", en: "BRUTE", hp: 3, note: "推不动，撞一次掉一格血；横扫三格，每动一次歇一回合" },
+    diagonal: { name: "斜刺怪", en: "DIAGONAL", hp: 1, note: "打相邻四个斜角，各 2 点伤害；打完瞬移到周围 12 格内的可达空格，并歇一回合" },
+    hopmine: { name: "跳雷怪", en: "HOP MINE", hp: 1, note: "只打正上、下、左、右隔两格的四点，各 1 点伤害，贴在身边不挨这招" },
+    blade: { name: "宽刃怪", en: "WIDE BLADE", hp: 2, note: "锁定前方第二排并排三格，各 1 点伤害；移动时连走两格，遇阻提前停下" }
   };
 
   var PATCHES = {
@@ -38,9 +50,12 @@
     capacitor: { name: "脉冲电容", desc: "脉冲所需充能 -1", max: 2 },
     shock: { name: "震荡线圈", desc: "脉冲先对周围敌人造成 1 伤害再推开", max: 1 },
     shield: { name: "相位护盾", desc: "每个扇区开始时获得一层护盾，挡下一次伤害", max: 1 },
-    recycle: { name: "回收协议", desc: "借刀击杀（敌人误伤、连锁爆炸）额外 +1 充能", max: 1 }
+    recycle: { name: "回收协议", desc: "借刀击杀（敌人误伤、连锁爆炸）额外 +1 充能", max: 1 },
+    widepulse: { name: "广域脉冲", desc: "脉冲覆盖身边八格，加正上、下、左、右各第二格（共 12 格）", max: 1 },
+    exitHeal: { name: "出口修复", desc: "走进出口时回复 2 点生命，而不是 1 点", max: 1 },
+    starter: { name: "启动电容", desc: "每层首回合多行动 1 步，走完后敌人才动（可叠 10 层；待机可提前结束）", max: 10 }
   };
-  var PATCH_ORDER = ["hull", "repair", "slam", "capacitor", "shock", "shield", "recycle"];
+  var PATCH_ORDER = ["hull", "repair", "slam", "capacitor", "shock", "shield", "recycle", "widepulse", "exitHeal", "starter"];
 
   /* ------------------------------------------------------------ 随机数 */
 
@@ -53,19 +68,11 @@
   }
   function randInt(s, n) { return Math.floor(nextRand(s) * n); }
 
-  function hashString(str) {
-    var h = 2166136261 >>> 0;
-    for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
-    return h >>> 0;
-  }
-  /* 每日挑战：所有人同一天拿到同一个种子。date 用 YYYY-MM-DD（北京时间）。 */
-  function dailySeed(date) { return hashString("purge-daily:" + date); }
-
   /* ------------------------------------------------------------ 工具 */
 
-  function inside(c, r) { return c >= 0 && r >= 0 && c < N && r < N; }
-  function idx(c, r) { return r * N + c; }
-  function tile(s, c, r) { return inside(c, r) ? s.tiles[idx(c, r)] : WALL; }
+  function inside(s, c, r) { return c >= 0 && r >= 0 && c < COLS && r < s.rows; }
+  function idx(c, r) { return r * COLS + c; }
+  function tile(s, c, r) { return inside(s, c, r) ? s.tiles[idx(c, r)] : WALL; }
   function enemyAt(s, c, r) {
     for (var i = 0; i < s.enemies.length; i++) { var e = s.enemies[i]; if (e.c === c && e.r === r && e.hp > 0) { return e; } }
     return null;
@@ -75,20 +82,22 @@
   function walkable(s, c, r) { return tile(s, c, r) === FLOOR && !occupied(s, c, r); }
   function manhattan(a, b, c, d) { return Math.abs(a - c) + Math.abs(b - d); }
   function chebyshev(a, b, c, d) { return Math.max(Math.abs(a - c), Math.abs(b - d)); }
+  function pulseOffsets(s) { return s.patches.widepulse ? DIAMOND : RING; }
+  function exitRecovery(s) { return 1 + s.patches.exitHeal; }
   function pulseCost(s) { return Math.max(1, 3 - s.patches.capacitor); }
   function slamDamage(s) { return 1 + s.patches.slam; }
   function clone(s) { return JSON.parse(JSON.stringify(s)); }
 
   /* 地形距离场：只看墙和断层，不看单位，用来给敌人找路 */
   function distanceField(s, tc, tr) {
-    var dist = new Array(N * N).fill(-1);
+    var dist = new Array(COLS * s.rows).fill(-1);
     var q = [[tc, tr]];
     dist[idx(tc, tr)] = 0;
     for (var h = 0; h < q.length; h++) {
       var c = q[h][0], r = q[h][1];
       for (var d = 0; d < 4; d++) {
         var nc = c + DIRS[d][0], nr = r + DIRS[d][1];
-        if (!inside(nc, nr) || tile(s, nc, nr) !== FLOOR || dist[idx(nc, nr)] >= 0) { continue; }
+        if (!inside(s, nc, nr) || tile(s, nc, nr) !== FLOOR || dist[idx(nc, nr)] >= 0) { continue; }
         dist[idx(nc, nr)] = dist[idx(c, r)] + 1;
         q.push([nc, nr]);
       }
@@ -100,47 +109,55 @@
 
   function floorCells(s) {
     var out = [];
-    for (var r = 0; r < N; r++) { for (var c = 0; c < N; c++) { if (s.tiles[idx(c, r)] === FLOOR) { out.push([c, r]); } } }
+    for (var r = 0; r < s.rows; r++) { for (var c = 0; c < COLS; c++) { if (s.tiles[idx(c, r)] === FLOOR) { out.push([c, r]); } } }
     return out;
   }
 
   function buildTerrain(s) {
     var p = s.player;
     for (var attempt = 0; attempt < 40; attempt++) {
-      s.tiles = new Array(N * N).fill(FLOOR);
+      s.tiles = new Array(COLS * s.rows).fill(FLOOR);
       var walls = 3 + randInt(s, 4);
       var pits = s.sector >= 2 ? 1 + randInt(s, s.sector >= 5 ? 3 : 2) : 0;
       var place = function (kind, count) {
         for (var k = 0, guard = 0; k < count && guard < 200; guard++) {
-          var c = randInt(s, N), r = randInt(s, N);
+          var c = randInt(s, COLS), r = randInt(s, s.rows);
           if (chebyshev(c, r, p.c, p.r) <= 1 || s.tiles[idx(c, r)] !== FLOOR) { continue; }
           s.tiles[idx(c, r)] = kind; k++;
         }
       };
-      place(WALL, walls);
-      place(PIT, pits);
+      var areaScale = s.rows / COLS;
+      place(WALL, walls * areaScale);
+      place(PIT, pits * areaScale);
       var dist = distanceField(s, p.c, p.r);
       var ok = floorCells(s).every(function (f) { return dist[idx(f[0], f[1])] >= 0; });
       if (ok) { return; }
     }
-    s.tiles = new Array(N * N).fill(FLOOR);
+    s.tiles = new Array(COLS * s.rows).fill(FLOOR);
   }
 
-  function pickEnemyType(s) {
-    var pool = [["crawler", 5]];
-    if (s.sector >= 2) { pool.push(["lancer", 3 + Math.floor(s.sector / 4)]); }
-    if (s.sector >= 3) { pool.push(["bomber", 2 + Math.floor(s.sector / 5)]); }
-    if (s.sector >= 4) { pool.push(["brute", 2 + Math.floor(s.sector / 6)]); }
+  // 新坏块占原有名额。首发有一只当层主题怪，不靠随机池碰运气。
+  var ENEMY_UNLOCK = { crawler: 1, lancer: 2, bomber: 3, brute: 4, diagonal: 5, hopmine: 7, blade: 9 };
+  var INTRO = { 1: "crawler", 2: "lancer", 3: "bomber", 4: "brute", 5: "diagonal", 7: "hopmine", 9: "blade" };
+
+  function pickEnemyType(s, exclude) {
+    var pool = Object.keys(ENEMY_UNLOCK).filter(function (key) {
+      return s.sector >= ENEMY_UNLOCK[key] && (!exclude || !exclude.includes(key));
+    }).map(function (key) {
+      return [key, key === "crawler" ? 5 : key === "lancer" ? 3 : 2];
+    });
     var total = pool.reduce(function (a, b) { return a + b[1]; }, 0);
     var roll = randInt(s, total);
     for (var i = 0; i < pool.length; i++) { roll -= pool[i][1]; if (roll < 0) { return pool[i][0]; } }
     return "crawler";
   }
 
-  function makeEnemy(s, type, c, r) {
-    /* 越往深处越硬：第 4 扇区起出现精英（+1 血），第 9、17…扇区起全体再 +1 */
-    var elite = s.sector >= 4 && nextRand(s) < Math.min(0.7, (s.sector - 3) * 0.12);
-    var bonus = Math.floor((s.sector - 1) / 8) + (elite ? 1 : 0);
+  function makeEnemy(s, type, c, r, showcase) {
+    // 首发教学怪不变精英；前十层最多一只精英，全体加血从第 11 层开始。
+    var elite = !showcase && s.sector >= 5 &&
+      (s.sector > 10 || !s.enemies.some(function (e) { return e.elite && e.hp > 0; })) &&
+      nextRand(s) < Math.min(0.7, (s.sector - 3) * 0.12);
+    var bonus = (s.sector < 11 ? 0 : 1 + Math.floor((s.sector - 11) / 8)) + (elite ? 1 : 0);
     var e = { id: s.nextId++, type: type, c: c, r: r, hp: ENEMIES[type].hp + bonus, elite: elite,
       intent: { k: "idle" }, rest: 0, armed: false, displaced: false };
     e.maxHp = e.hp;
@@ -157,35 +174,71 @@
     return cells[randInt(s, cells.length)];
   }
 
-  var OVERTIME = 30, DECAY = 60, DECAY_EVERY = 5;
-  function spawnInterval(s) { return Math.max(2, 4 - Math.floor(s.sector / 5)); }
+  var DECAY_EVERY = 5;
+
+  // 开局必须能靠一次普通移动无伤脱身。实际结算可覆盖射线引爆炸弹等连锁；
+  // 不把消耗护盾、脉冲或原地等待当作出路。探测只改副本，不扰动正式随机序列。
+  function safeOpening(s) {
+    return DIRS.some(function (dir, i) {
+      if (!walkable(s, s.player.c + dir[0], s.player.r + dir[1])) { return false; }
+      var trial = clone(s);
+      trial.openingMoves = 0; // 检验只走一步就结束回合，也有无伤出路。
+      var turn = act(trial, DIR_KEYS[i]);
+      return turn.ok && !turn.events.some(function (e) { return e.t === "hurt" || e.t === "shield"; });
+    });
+  }
+
+  function spawnInterval(s) { return Math.max(s.sector <= 10 ? 3 : 2, 4 - Math.floor(s.sector / 5)); }
 
   function startSector(s) {
     s.exit = null;
     s.enemies = [];
     s.spawns = [];
     s.sectorTurn = 0;
+    s.openingMoves = Math.min(PATCHES.starter.max, s.patches.starter);
     buildTerrain(s);
     var initial = Math.min(7, 2 + Math.floor(s.sector * 0.6));
-    s.quota = Math.min(8, 1 + Math.floor(s.sector / 2));
+    s.quota = s.sector === 10 ? 0 : Math.min(8, 1 + Math.floor(s.sector / 2));
     s.spawnTimer = spawnInterval(s) - 1;
+    var intro = INTRO[s.sector];
+    var startMix = s.sector === 10 ? ["diagonal", "hopmine", "blade", "crawler", "lancer"] :
+      s.sector === 8 ? [randInt(s, 2) ? "diagonal" : "hopmine"] :
+      s.sector === 6 ? ["diagonal", "crawler"] : intro ? [intro] : [];
+    var newTypes = ["diagonal", "hopmine", "blade"];
     for (var i = 0; i < initial; i++) {
       var spot = freeSpot(s, 3) || freeSpot(s, 2);
       if (!spot) { break; }
-      s.enemies.push(makeEnemy(s, pickEnemyType(s), spot[0], spot[1]));
+      var type = startMix[i] || (s.sector === 5 || s.sector === 6 ? "crawler" :
+        pickEnemyType(s, s.sector <= 10 ? newTypes.concat(intro || []) : null));
+      s.enemies.push(makeEnemy(s, type, spot[0], spot[1], i === 0 && !!intro));
     }
     if (s.patches.shield) { s.player.shield = 1; }
     planAll(s);
+    // 即便只做一次普通移动再交回合，也必须有无伤解。禁开局交叉射线；
+    // 遇到其他互相叠住的火力，把已预告的攻击降为一拍整备，再交还控制。
+    var beams = s.enemies.filter(function (e) { return e.intent.k === "beam"; });
+    if (beams.some(function (e) { return (e.intent.dir % 2) !== (beams[0].intent.dir % 2); })) {
+      beams.forEach(function (e) { e.intent = { k: "charge" }; });
+    }
+    if (s.enemies.some(function (e) { return ATTACK_DAMAGE[e.intent.k] || e.intent.k === "blast"; }) && !safeOpening(s)) {
+      s.enemies.forEach(function (e) {
+        if (ATTACK_DAMAGE[e.intent.k] || e.intent.k === "blast") {
+          e.intent = { k: e.type === "lancer" ? "charge" : "rest" };
+        }
+      });
+    }
   }
 
   function create(seed, opts) {
     opts = opts || {};
+    var mode = opts.mode === undefined ? "small" : opts.mode;
+    if (mode !== "small" && mode !== "large") { throw new Error("未知的地图模式"); }
     var s = {
-      rules: RULES, seed: seed >>> 0, rng: seed >>> 0, mode: opts.mode || "free", date: opts.date || "",
+      rules: RULES, seed: seed >>> 0, rng: seed >>> 0, mode: mode, cols: COLS, rows: MAPS[mode].rows,
       sector: 1, tiles: [], enemies: [], spawns: [], exit: null, nextId: 1,
-      player: { c: 3, r: 5, hp: 3, maxHp: 3, charge: 3, shield: 0 },
-      patches: { hull: 0, repair: 0, slam: 0, capacitor: 0, shock: 0, shield: 0, recycle: 0 },
-      phase: "play", offer: [], turn: 0, sectorTurn: 0, quota: 0, spawnTimer: 0,
+      player: { c: 3, r: MAPS[mode].rows - 2, hp: 3, maxHp: 3, charge: 3, shield: 0 },
+      patches: { hull: 0, repair: 0, slam: 0, capacitor: 0, shock: 0, shield: 0, recycle: 0, widepulse: 0, exitHeal: 0, starter: 0 },
+      phase: "play", offer: [], turn: 0, sectorTurn: 0, openingMoves: 0, quota: 0, spawnTimer: 0,
       score: 0, kills: 0, chainKills: 0, crushes: 0, log: ""
     };
     startSector(s);
@@ -204,7 +257,7 @@
 
   function beamTiles(s, c, r, d) {
     var out = [];
-    for (var x = c + DIRS[d][0], y = r + DIRS[d][1]; inside(x, y) && tile(s, x, y) !== WALL; x += DIRS[d][0], y += DIRS[d][1]) {
+    for (var x = c + DIRS[d][0], y = r + DIRS[d][1]; inside(s, x, y) && tile(s, x, y) !== WALL; x += DIRS[d][0], y += DIRS[d][1]) {
       out.push([x, y]);
     }
     return out;
@@ -222,12 +275,41 @@
     return best;
   }
 
+  function pattern(s, e, offsets) {
+    return offsets.map(function (o) { return [e.c + o[0], e.r + o[1]]; }).filter(function (t) {
+      return inside(s, t[0], t[1]) && tile(s, t[0], t[1]) !== WALL;
+    });
+  }
+
   function plan(s, e, dist, reserved) {
     var p = s.player;
     e.displaced = false;
     var adj = manhattan(e.c, e.r, p.c, p.r) === 1;
-    var to;
-    if (e.type === "crawler") {
+    var to, via = null;
+    if (e.type === "diagonal" || e.type === "hopmine" || e.type === "blade") {
+      if (e.rest > 0) { e.intent = { k: "rest" }; return; }
+      var tiles;
+      if (e.type === "blade") {
+        // 固定本回合攻击方向，红格与伤害使用同一组坐标。
+        for (var side = 0; side < DIRS.length; side++) {
+          var o = DOUBLE_CROSS[side], cross = DIRS[(side + 1) % 4];
+          var row = pattern(s, e, [[o[0] - cross[0], o[1] - cross[1]], o,
+            [o[0] + cross[0], o[1] + cross[1]]]);
+          if (row.some(function (t) { return playerAt(s, t[0], t[1]); })) { tiles = row; break; }
+        }
+      } else {
+        tiles = pattern(s, e, e.type === "diagonal" ? DIAGONALS : DOUBLE_CROSS);
+      }
+      if (tiles && tiles.some(function (t) { return playerAt(s, t[0], t[1]); })) {
+        e.intent = { k: e.type, tiles: tiles };
+        return;
+      }
+      to = stepToward(s, e, dist, reserved);
+      if (e.type === "blade" && to) {
+        var further = stepToward(s, { c: to[0], r: to[1] }, dist, reserved);
+        if (further) { via = to; to = further; }
+      }
+    } else if (e.type === "crawler") {
       if (adj) { e.intent = { k: "strike", tiles: [[p.c, p.r]] }; return; }
       to = stepToward(s, e, dist, reserved);
     } else if (e.type === "bomber") {
@@ -237,7 +319,7 @@
       if (e.rest > 0) { e.intent = { k: "rest" }; return; }
       if (adj) {
         var dc = p.c - e.c, dr = p.r - e.r;
-        e.intent = { k: "sweep", tiles: [[p.c, p.r], [p.c + dr, p.r + dc], [p.c - dr, p.r - dc]].filter(function (t) { return inside(t[0], t[1]); }) };
+        e.intent = { k: "sweep", tiles: [[p.c, p.r], [p.c + dr, p.r + dc], [p.c - dr, p.r - dc]].filter(function (t) { return inside(s, t[0], t[1]); }) };
         return;
       }
       to = stepToward(s, e, dist, reserved);
@@ -266,7 +348,11 @@
         }
       }
     }
-    if (to) { reserved[idx(to[0], to[1])] = true; e.intent = { k: "move", to: to }; }
+    if (to) {
+      reserved[idx(to[0], to[1])] = true;
+      e.intent = { k: "move", to: to };
+      if (via) { reserved[idx(via[0], via[1])] = true; e.intent.via = via; }
+    }
     else { e.intent = { k: "idle" }; }
   }
 
@@ -276,13 +362,17 @@
     s.enemies.forEach(function (e) { plan(s, e, dist, reserved); });
   }
 
+  function shouldInterrupt(e) { return e.displaced && !(e.type === "bomber" && e.intent.k === "blast"); }
+
   /* 下一次敌方行动会打到的格子，界面用来铺危险底色 */
+
   function threatTiles(s) {
     var out = [];
     s.enemies.forEach(function (e) {
+      if (shouldInterrupt(e)) { return; }
       var k = e.intent.k;
-      if (k === "strike" || k === "beam" || k === "sweep") { e.intent.tiles.forEach(function (t) { out.push({ c: t[0], r: t[1], from: e.id }); }); }
-      if (k === "blast") { RING.forEach(function (o) { if (inside(e.c + o[0], e.r + o[1])) { out.push({ c: e.c + o[0], r: e.r + o[1], from: e.id }); } }); }
+      if (ATTACK_DAMAGE[k]) { e.intent.tiles.forEach(function (t) { out.push({ c: t[0], r: t[1], from: e.id }); }); }
+      if (k === "blast") { RING.forEach(function (o) { if (inside(s, e.c + o[0], e.r + o[1])) { out.push({ c: e.c + o[0], r: e.r + o[1], from: e.id }); } }); }
     });
     return out;
   }
@@ -323,7 +413,7 @@
     ev.push({ t: "blast", c: c, r: r, id: srcId });
     RING.forEach(function (o) {
       var x = c + o[0], y = r + o[1];
-      if (!inside(x, y)) { return; }
+      if (!inside(s, x, y)) { return; }
       if (playerAt(s, x, y)) { hurtPlayer(s, 1, ev, "blast"); }
       var other = enemyAt(s, x, y);
       if (other) { hurtEnemy(s, other, 1, "chain", ev); }
@@ -395,11 +485,31 @@
   function clearSector(s, ev) {
     var bonus = 100 * s.sector + Math.max(0, 24 - s.sectorTurn) * 4;
     s.score += bonus;
-    s.player.hp = Math.min(s.player.maxHp, s.player.hp + 1);
+    s.player.hp = Math.min(s.player.maxHp, s.player.hp + exitRecovery(s));
     ev.push({ t: "clear", sector: s.sector, bonus: bonus });
     s.phase = "choose";
     s.offer = offerPatches(s);
     if (!s.offer.length) { s.offer = ["hull"]; }
+  }
+
+  // 两步内必须有合法路线。随机只选当前确实能走到的空格；无空格就留在原地。
+  function blink(s, e, ev) {
+    var cells = [[e.c, e.r, 0]], seen = {};
+    seen[idx(e.c, e.r)] = true;
+    for (var i = 0; i < cells.length; i++) {
+      var from = cells[i];
+      if (from[2] === 2) { continue; }
+      DIRS.forEach(function (o) {
+        var c = from[0] + o[0], r = from[1] + o[1];
+        if (!walkable(s, c, r) || seen[idx(c, r)]) { return; }
+        seen[idx(c, r)] = true;
+        cells.push([c, r, from[2] + 1]);
+      });
+    }
+    if (cells.length === 1) { return; }
+    var to = cells[1 + randInt(s, cells.length - 1)];
+    ev.push({ t: "blink", id: e.id, c: e.c, r: e.r, tc: to[0], tr: to[1] });
+    e.c = to[0]; e.r = to[1];
   }
 
   function enemyPhase(s, ev) {
@@ -410,24 +520,33 @@
       ev.push({ t: "step", id: e.id });
       var it = e.intent;
       /* 被推开的敌人原定动作作废；炸弹例外，它在新位置照样引爆 */
-      if (e.displaced && !(e.type === "bomber" && it.k === "blast")) {
+      if (shouldInterrupt(e)) {
         if (it.k !== "idle" && it.k !== "move" && it.k !== "rest" && it.k !== "charge") { ev.push({ t: "cancel", id: e.id, c: e.c, r: e.r }); }
         if (it.k === "rest" || it.k === "charge") { e.rest = 0; }
         continue;
       }
       if (it.k === "move") {
-        if (walkable(s, it.to[0], it.to[1])) {
-          ev.push({ t: "move", id: e.id, c: e.c, r: e.r, tc: it.to[0], tr: it.to[1] });
-          e.c = it.to[0]; e.r = it.to[1];
+        var path = it.via ? [it.via, it.to] : [it.to];
+        var c = e.c, r = e.r, via = null;
+        for (var j = 0; j < path.length; j++) {
+          var cell = path[j];
+          if (!walkable(s, cell[0], cell[1])) { break; }
+          if (j === 1) { via = [e.c, e.r]; }
+          e.c = cell[0]; e.r = cell[1];
+        }
+        if (e.c !== c || e.r !== r) {
+          ev.push({ t: "move", id: e.id, c: c, r: r, tc: e.c, tr: e.r, via: via });
           if (e.type === "brute") { e.rest = 1; }
         }
-      } else if (it.k === "strike" || it.k === "beam" || it.k === "sweep") {
+      } else if (ATTACK_DAMAGE[it.k]) {
+        var damage = ATTACK_DAMAGE[it.k];
         ev.push({ t: it.k, id: e.id, c: e.c, r: e.r, tiles: it.tiles, dir: it.dir });
         it.tiles.forEach(function (t) {
-          if (playerAt(s, t[0], t[1])) { hurtPlayer(s, 1, ev, e.type); }
+          if (playerAt(s, t[0], t[1])) { hurtPlayer(s, damage, ev, e.type); }
           var o = enemyAt(s, t[0], t[1]);
-          if (o && o !== e) { hurtEnemy(s, o, 1, "chain", ev); }
+          if (o && o !== e) { hurtEnemy(s, o, damage, "chain", ev); }
         });
+        if (e.type === "diagonal" && e.hp > 0) { blink(s, e, ev); e.rest = 1; }
         if (e.type === "lancer") { e.rest = 1; }
         if (e.type === "brute") { e.rest = 1; }
       } else if (it.k === "blast") {
@@ -462,7 +581,8 @@
     });
     s.spawns = keep;
     /* 拖太久会招来超时增援：配额用完也照样来，越拖越密，而且不给分 */
-    if (s.quota > 0 || s.sectorTurn > OVERTIME) {
+    var overtime = MAPS[s.mode].overtime;
+    if (s.sector !== 10 && (s.quota > 0 || s.sectorTurn > overtime)) {
       s.spawnTimer--;
       if (s.spawnTimer <= 0) {
         var spot = freeSpot(s, 2);
@@ -472,7 +592,7 @@
           if (s.quota > 0) { s.quota--; }
           ev.push({ t: "mark", c: spot[0], r: spot[1], ot: ot });
         }
-        s.spawnTimer = s.sectorTurn > OVERTIME ? Math.max(1, spawnInterval(s) - 1 - Math.floor((s.sectorTurn - OVERTIME) / 12)) : spawnInterval(s);
+        s.spawnTimer = s.sectorTurn > overtime ? Math.max(1, spawnInterval(s) - 1 - Math.floor((s.sectorTurn - overtime) / 12)) : spawnInterval(s);
       }
     }
   }
@@ -497,8 +617,13 @@
       return { ok: true, events: ev };
     }
 
-    s.turn++;
-    s.sectorTurn++;
+    var bonusMove = a.k === "dir" && s.openingMoves > 0;
+    if (bonusMove) { s.openingMoves--; }
+    else {
+      s.openingMoves = 0; // 待机或脉冲可以直接交回合。
+      s.turn++;
+      s.sectorTurn++;
+    }
     if (a.k === "dir") {
       var dc = DIRS[a.d][0], dr = DIRS[a.d][1];
       var target = enemyAt(s, p.c + dc, p.r + dr);
@@ -513,26 +638,36 @@
       } else {
         ev.push({ t: "move", id: 0, c: p.c, r: p.r, tc: p.c + dc, tr: p.r + dr });
         p.c += dc; p.r += dr;
-        if (s.exit && s.exit.c === p.c && s.exit.r === p.r) { clearSector(s, ev); return { ok: true, events: ev }; }
+        if (s.exit && s.exit.c === p.c && s.exit.r === p.r) {
+          if (bonusMove) { s.openingMoves = 0; s.turn++; s.sectorTurn++; }
+          clearSector(s, ev);
+          return { ok: true, events: ev };
+        }
       }
     } else if (a.k === "pulse") {
       p.charge = 0;
-      ev.push({ t: "pulse", c: p.c, r: p.r });
-      RING.forEach(function (o) {
-        var e = enemyAt(s, p.c + o[0], p.r + o[1]);
-        if (!e) { return; }
+      ev.push({ t: "pulse", c: p.c, r: p.r, wide: !!s.patches.widepulse });
+      // 先锁定每个目标，近处的敌人被推到第二格也不会在同一发脉冲中再吃一遍。
+      pulseOffsets(s).map(function (o) {
+        return { e: enemyAt(s, p.c + o[0], p.r + o[1]), o: o };
+      }).forEach(function (target) {
+        var e = target.e, o = target.o;
+        if (!e || e.hp <= 0) { return; }
         if (s.patches.shock) { hurtEnemy(s, e, 1, "player", ev); }
-        if (e.hp > 0) { push(s, e, o[0], o[1], ev); }
+        if (e.hp > 0) { push(s, e, Math.sign(o[0]), Math.sign(o[1]), ev); }
       });
     } else {
       ev.push({ t: "wait", c: p.c, r: p.r });
     }
     cleanup(s);
 
+    if (bonusMove && p.hp > 0) { return { ok: true, events: ev }; }
+    if (bonusMove) { s.openingMoves = 0; s.turn++; s.sectorTurn++; }
     if (p.hp > 0) { enemyPhase(s, ev); }
     if (p.hp > 0) { spawnPhase(s, ev); }
     /* 信号衰减：一个扇区拖过 DECAY 回合后，每 DECAY_EVERY 回合扣 1 点生命（护盾挡不住），保证每局都会结束 */
-    if (p.hp > 0 && s.sectorTurn > DECAY && (s.sectorTurn - DECAY) % DECAY_EVERY === 0) {
+    var decay = MAPS[s.mode].decay;
+    if (p.hp > 0 && s.sectorTurn > decay && (s.sectorTurn - decay) % DECAY_EVERY === 0) {
       p.hp -= 1;
       ev.push({ t: "hurt", c: p.c, r: p.r, n: 1, cause: "decay" });
     }
@@ -565,9 +700,10 @@
   }
 
   return {
-    RULES: RULES, OVERTIME: OVERTIME, DECAY: DECAY, DECAY_EVERY: DECAY_EVERY, SIZE: N, FLOOR: FLOOR, WALL: WALL, PIT: PIT, DIRS: DIRS, DIR_KEYS: DIR_KEYS,
-    ENEMIES: ENEMIES, PATCHES: PATCHES,
+    RULES: RULES, MAPS: MAPS, DECAY_EVERY: DECAY_EVERY, COLS: COLS, FLOOR: FLOOR, WALL: WALL, PIT: PIT, DIRS: DIRS, DIR_KEYS: DIR_KEYS,
+    ENEMIES: ENEMIES, ENEMY_UNLOCK: ENEMY_UNLOCK, PATCHES: PATCHES,
     create: create, act: act, legal: legal, replay: replay, clone: clone, summary: summary,
-    dailySeed: dailySeed, pulseCost: pulseCost, threatTiles: threatTiles, enemyAt: enemyAt, tile: tile
+    pulseCost: pulseCost, pulseOffsets: pulseOffsets, exitRecovery: exitRecovery, shouldInterrupt: shouldInterrupt,
+    threatTiles: threatTiles, enemyAt: enemyAt, tile: tile
   };
 });

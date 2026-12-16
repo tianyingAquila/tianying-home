@@ -5,17 +5,16 @@
 
    后台接口（仓库里没有服务端，按扫雷 / 塔防同一套约定预留）：
      GET  api.php?action=pg_scores
-          → { ok: true, data: [ {id, name, mode, date, score, sector, kills, turns, timeMs, rules, createdAt} ] }
+          → { ok: true, data: [ {id, name, mode, score, sector, kills, turns, timeMs, rules, createdAt} ] }
      POST api.php?action=pg_score   Content-Type: application/json
-          { name, submissionId, rules, mode, seed, date, actions, score, sector, kills, turns, timeMs }
+          { name, submissionId, rules, mode, seed, actions, score, sector, kills, turns, timeMs }
           → { ok: true, data: [...更新后的榜单] } 或 { ok: false, error: "原因" }
-     服务端可以用 tools/verify_purge.js 按 seed + actions 重放，核对分数、扇区、击毁和回合数；
-     每日挑战另外核对 seed === dailySeed(date)。 */
+     服务端可以用 tools/verify_purge.js 按 mode + seed + actions 重放，核对分数、扇区、击毁和回合数。 */
 (function () {
   'use strict';
 
   const E = window.PurgeEngine;
-  const N = E.SIZE;
+  const modeName = mode => E.MAPS[mode].name;
   const API = 'api.php';
   const KEYS = { run: 'tianying:purge:run', name: 'tianying:purge:name', best: 'tianying:purge:best' };
   const DIR_VEC = E.DIRS;
@@ -30,7 +29,7 @@
   if (embedded) { html.classList.add('pg-embedded', 'pg-preview'); }
 
   const el = {
-    stage: $('pgStage'), status: $('pgStatus'), modes: $('pgModes'), dailyDate: $('pgDailyDate'),
+    stage: $('pgStage'), status: $('pgStatus'), modes: $('pgModes'), timing: $('pgTiming'),
     sector: $('pgSector'), hp: $('pgHp'), hpBox: $('pgHpBox'), charge: $('pgCharge'), score: $('pgScore'),
     turn: $('pgTurn'), time: $('pgTime'), pulse: $('pgPulse'), wait: $('pgWait'), newGame: $('pgNew'),
     box: $('pgCanvasBox'), canvas: $('pgBoard'), hint: $('pgHint'),
@@ -51,13 +50,6 @@
     remove(k) { try { localStorage.removeItem(k); } catch {} }
   };
 
-  function today() {
-    try {
-      return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-    } catch {
-      return new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
-    }
-  }
   function newId() {
     return window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(16) + Math.random().toString(16).slice(2);
   }
@@ -87,26 +79,26 @@
 
   /* ------------------------------------------------------------ 状态 */
   const G = {
-    s: null, mode: 'free', timeMs: 0, active: !embedded, submissionId: newId(),
-    saved: false, saving: false, scores: [], scoresFailed: false, boardTab: 'daily', logs: [],
+    s: null, mode: 'small', timeMs: 0, active: !embedded, submissionId: newId(),
+    saved: false, saving: false, scores: [], scoresFailed: false, boardTab: 'rank', logs: [],
     hover: null, previewCache: new Map(), pendingMode: null, resultShown: false
   };
 
   const view = { units: new Map(), fx: [], start: 0, end: 0, fade: null, shake: null };
-  let cell = 56, padPx = 10, boardPx = 0;
+  let cell = 56, padPx = 10, boardW = 0, boardH = 0;
 
   /* ------------------------------------------------------------ 开局 / 存档 */
   function persist() {
     const s = G.s;
     if (!s || s.phase === 'over') { store.remove(KEYS.run); return; }
-    store.set(KEYS.run, JSON.stringify({ rules: s.rules, seed: s.seed, mode: s.mode, date: s.date, log: s.log, timeMs: Math.round(G.timeMs), submissionId: G.submissionId }));
+    store.set(KEYS.run, JSON.stringify({ rules: s.rules, seed: s.seed, mode: s.mode, log: s.log, timeMs: Math.round(G.timeMs), submissionId: G.submissionId }));
   }
 
   function restore() {
     try {
       const run = JSON.parse(store.get(KEYS.run));
       if (!run || run.rules !== E.RULES || typeof run.log !== 'string') { return false; }
-      const s = E.replay(run.seed >>> 0, run.log, { mode: run.mode, date: run.date });
+      const s = E.replay(run.seed >>> 0, run.log, { mode: run.mode });
       if (s.phase === 'over') { return false; }
       G.s = s;
       G.mode = s.mode;
@@ -122,22 +114,27 @@
 
   function newRun(mode) {
     G.mode = mode;
-    const date = mode === 'daily' ? today() : '';
-    const seed = mode === 'daily' ? E.dailySeed(date) : randomSeed();
-    G.s = E.create(seed, { mode, date });
+    G.s = E.create(randomSeed(), { mode });
+    G.hover = null;
+    G.previewCache.clear();
+    flashUntil = 0;
+    el.choice.hidden = true;
     G.timeMs = 0;
     G.saved = false;
     G.saving = false;
     G.resultShown = false;
     G.submissionId = newId();
     G.logs = [];
-    addLog((mode === 'daily' ? '每日挑战 ' + date : '随机扇区') + ' · 巡检开始');
+    addLog(modeName(mode) + ' · 巡检开始');
     sectorLog();
     hideResult();
     syncView();
     view.fade = { t0: performance.now(), dur: 380 };
+    layout();
+    renderBoard();
     persist();
     refreshAll();
+    if (G.active) { revealBoard(); }
     kick();
   }
 
@@ -151,7 +148,7 @@
   function askNew(mode) {
     if (!inProgress()) { newRun(mode); return; }
     G.pendingMode = mode;
-    el.confirmTitle.textContent = mode === G.mode ? '开新的一局？' : '切换到' + (mode === 'daily' ? '每日挑战' : '随机扇区') + '？';
+    el.confirmTitle.textContent = mode === G.mode ? '开新的一局？' : '切换到' + modeName(mode) + '？';
     el.confirm.hidden = false;
     el.confirmYes.focus({ preventScroll: true });
   }
@@ -165,9 +162,10 @@
     if (animating()) { finishAnim(); }
     if (!E.legal(s, action)) {
       if (s.phase === 'play' && action === 'p') { flashHint('脉冲还在充能：每击毁一个坏块 +1 充能', true); }
-      else if (s.phase === 'play' && 'urdl'.includes(action)) { flashHint('那边是墙或断层，走不过去', true); }
+      else if (s.phase === 'play' && 'urdl'.includes(action)) { flashHint('那边是墙或尖刺坑，走不过去', true); }
       return;
     }
+    flashUntil = 0;
     const before = E.clone(s);
     const res = E.act(s, action);
     G.previewCache.clear();
@@ -218,16 +216,16 @@
       if (foe) {
         const name = NAMES[foe.type];
         const ev = p.playerPart;
-        if (ev.some(e => e.t === 'fall')) { head = '把' + name + '推进断层'; }
+        if (ev.some(e => e.t === 'fall')) { head = '把' + name + '推进尖刺坑'; }
         else if (ev.some(e => (e.t === 'kill') && e.id === foe.id)) { head = '推击' + name + '：击毁'; }
         else if (ev.some(e => e.t === 'slam')) { head = '推击' + name + '：撞上障碍，多吃一次伤害'; }
         else { head = '推击' + name + '：推后一格并打断它'; }
       } else if (p.clears) { head = '走进出口'; }
       else { head = '移动'; }
-    } else if (action === 'p') { head = '脉冲：推开周围八格'; }
-    else { head = '原地待机'; }
+    } else if (action === 'p') { head = s.patches.widepulse ? '广域脉冲：推开菱形 12 格内的敌人' : '脉冲：推开周围八格'; }
+    else { head = s.openingMoves ? '待机：提早结束连动' : '原地待机'; }
     let tail;
-    if (p.clears) { tail = '扇区完成，回复 1 点'; }
+    if (p.clears) { tail = '扇区完成，最多回复 ' + E.exitRecovery(s) + ' 点'; }
     else if (p.over) { tail = '这一步会让信号中断'; }
     else if (p.dmg) { tail = '这一步会掉 ' + p.dmg + ' 点生命'; }
     else if (p.blocked) { tail = '护盾会挡下一次伤害'; }
@@ -238,6 +236,7 @@
 
   const INTENT_TEXT = {
     move: '正在逼近', idle: '原地观望', strike: '下回合攻击它锁定的格子', beam: '下回合沿红线发射射线',
+    diagonal: '斜角四格各打 2 点，然后瞬移', hopmine: '正方向隔两格的四点，各打 1 点', blade: '锁定前方第二排三格，各打 1 点',
     sweep: '下回合横扫三格', blast: '已引信：下回合炸开周围 3×3', rest: '刚出过力，这回合歇着', charge: '射线充能中，这回合不能开火'
   };
 
@@ -245,14 +244,14 @@
     const s = G.s;
     const foe = E.enemyAt(s, c, r);
     if (foe) {
-      return { text: NAMES[foe.type] + (foe.elite ? '（精英）' : '') + (foe.ot ? '（增援）' : '') + ' · 生命 ' + foe.hp + ' · ' + INTENT_TEXT[foe.intent.k], level: '' };
+      return { text: NAMES[foe.type] + (foe.elite ? '（精英）' : '') + (foe.ot ? '（增援）' : '') + ' · 生命 ' + foe.hp + ' · ' + (E.shouldInterrupt(foe) ? '动作已被打断' : foe.intent.via ? '下回合走两格' : INTENT_TEXT[foe.intent.k]), level: '' };
     }
     if (s.exit && s.exit.c === c && s.exit.r === r) { return { text: '出口：走进去完成这个扇区', level: 'good' }; }
     const mark = s.spawns.find(m => m.c === c && m.r === r);
     if (mark) { return { text: (mark.ot ? '超时增援' : '入侵点') + '：' + mark.t + ' 回合后出现' + NAMES[mark.type] + '；那时站在上面可以直接压制' + (mark.ot ? '（不计分）' : ''), level: mark.ot ? 'alert' : '' }; }
     const t = E.tile(s, c, r);
     if (t === E.WALL) { return { text: '墙：把敌人推上去会多吃一次伤害；射线也穿不过去', level: '' }; }
-    if (t === E.PIT) { return { text: '断层：你走不过去，敌人被推进来就会坠落', level: '' }; }
+    if (t === E.PIT) { return { text: '尖刺坑：你走不过去，敌人被推进来就会坠落', level: '' }; }
     return null;
   }
 
@@ -270,11 +269,12 @@
     events.forEach(e => {
       switch (e.t) {
         case 'kill': addLog((e.chain ? '借刀击毁' : '击毁') + NAMES[e.type] + (e.gain ? ' +' + e.gain : '（增援不计分）'), e.chain && e.gain ? 'good' : ''); break;
-        case 'fall': addLog(NAMES[e.type] + '坠入断层' + (e.gain ? ' +' + e.gain : '（增援不计分）')); break;
+        case 'fall': addLog(NAMES[e.type] + '坠入尖刺坑' + (e.gain ? ' +' + e.gain : '（增援不计分）')); break;
         case 'hurt': addLog(e.cause === 'decay' ? '信号衰减，扣 1 点生命' : '受到 ' + e.n + ' 点伤害' + (e.cause === 'blast' ? '（爆炸）' : NAMES[e.cause] ? '（' + NAMES[e.cause] + '）' : ''), 'alert'); break;
         case 'shield': addLog('护盾挡下了一次伤害', 'good'); break;
         case 'crush': addLog('压制入侵点' + (e.gain ? ' +' + e.gain : ''), 'good'); break;
         case 'mark': if (e.ot && !before.spawns.some(m => m.ot) && !before.enemies.some(x => x.ot)) { addLog('拖太久了，超时增援开始出现（不计分）', 'alert'); } break;
+        case 'blink': addLog('斜刺怪瞬移换位'); break;
         case 'spawn': addLog(NAMES[e.type] + '从入侵点出现'); break;
         case 'cancel': addLog('打断了' + unitType(e.id) + '的攻击'); break;
         case 'exit': addLog('扇区清空，出口开启', 'good'); break;
@@ -350,7 +350,12 @@
       switch (e.t) {
         case 'move': {
           if (!u) { break; }
-          u.moves.push({ t0: T(at), dur: (e.push ? 120 : 140) * speed, fc: e.c, fr: e.r, tc: e.tc, tr: e.tr });
+          if (e.via) {
+            u.moves.push({ t0: T(at), dur: 80 * speed, fc: e.c, fr: e.r, tc: e.via[0], tr: e.via[1] });
+            u.moves.push({ t0: T(at + 80), dur: 80 * speed, fc: e.via[0], fr: e.via[1], tc: e.tc, tr: e.tr });
+          } else {
+            u.moves.push({ t0: T(at), dur: (e.push ? 120 : 140) * speed, fc: e.c, fr: e.r, tc: e.tc, tr: e.tr });
+          }
           if (e.push) { fx('dust', at, 300, { c: e.c, r: e.r }); }
           break;
         }
@@ -390,6 +395,14 @@
           }
           break;
         }
+        case 'diagonal': case 'hopmine': case 'blade':
+          fx('tiles', at, 260, { tiles: e.tiles, color: C.alert });
+          break;
+        case 'blink':
+          if (u) { u.moves.push({ t0: T(at + 120), dur: 1, fc: e.c, fr: e.r, tc: e.tc, tr: e.tr }); }
+          fx('ring', at + 75, 240, { c: e.c, r: e.r, color: C.steel });
+          fx('ring', at + 120, 240, { c: e.tc, r: e.tr, color: C.steel });
+          break;
         case 'beam': {
           const last = e.tiles[e.tiles.length - 1] || [e.c, e.r];
           const d = DIR_VEC[e.dir];
@@ -408,7 +421,7 @@
         }
         case 'shield': fx('ring', at + 30, 420, { c: e.c, r: e.r, color: C.program }); float(at + 30, e.c, e.r - 0.2, '护盾', C.program); break;
         case 'cancel': float(at, e.c, e.r - 0.2, '打断', C.accent); break;
-        case 'pulse': fx('pulse', at, 420, { c: e.c, r: e.r }); break;
+        case 'pulse': fx('pulse', at, 420, { c: e.c, r: e.r, wide: e.wide }); break;
         case 'spawn': {
           const nu = unitFromState(G.s.enemies.find(x => x.id === e.id) || { id: e.id, type: e.type, c: e.c, r: e.r, hp: 1, maxHp: 1 });
           nu.c = e.c; nu.r = e.r; nu.bornAt = T(at);
@@ -453,22 +466,35 @@
   }
 
   /* ------------------------------------------------------------ 绘制 */
+  // 仅在开局、切图或进入卡带时校正一次，不跟随每步移动抢滚动位置。
+  function revealBoard() {
+    if (!G.active || G.mode !== 'large') { return; }
+    const rect = el.canvas.getBoundingClientRect();
+    const offset = rect.top < 0 ? rect.top - 6 : Math.max(0, rect.bottom - innerHeight + 6);
+    if (offset) { window.scrollTo({ top: window.scrollY + offset, behavior: 'instant' }); }
+  }
+
   function layout() {
     readColors();
-    const boxW = el.box.clientWidth - 2;
+    const { cols, rows } = G.s;
+    const boxW = el.box.clientWidth;
     const vh = innerHeight || 700;
-    const reserve = embedded ? 140 : (innerWidth <= 620 ? 150 : 210);
-    let size = Math.min(boxW - 16, Math.max(300, vh - reserve), 660);
-    size = Math.max(Math.min(boxW - 4, 280), size);
-    padPx = size < 380 ? 6 : 10;
-    cell = Math.max(34, Math.floor((size - padPx * 2) / N));
-    boardPx = cell * N + padPx * 2;
+    const reserve = embedded ? 166 : (innerWidth <= 620 ? 198 : 236);
+    padPx = boxW < 380 ? 6 : 10;
+    const widthPerCell = (boxW - 12 - padPx * 2) / cols;
+    const heightPerCell = (vh - reserve - padPx * 2) / rows;
+    // 通常保留至少 34px 的触控格；极矮的卡带窗口以完整棋盘为先。
+    const minimum = Math.min(34, Math.max(24, (vh - 16 - padPx * 2) / rows));
+    cell = Math.floor(Math.min(widthPerCell, Math.max(minimum, heightPerCell), 92));
+    cell = Math.max(1, cell);
+    boardW = cell * cols + padPx * 2;
+    boardH = cell * rows + padPx * 2;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    el.canvas.style.width = boardPx + 'px';
-    el.canvas.style.height = boardPx + 'px';
-    el.canvas.width = Math.round(boardPx * dpr);
-    el.canvas.height = Math.round(boardPx * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    el.canvas.style.width = boardW + 'px';
+    el.canvas.style.height = boardH + 'px';
+    el.canvas.width = Math.round(boardW * dpr);
+    el.canvas.height = Math.round(boardH * dpr);
+    ctx.setTransform(el.canvas.width / boardW, 0, 0, el.canvas.height / boardH, 0, 0);
     draw(performance.now());
   }
 
@@ -494,7 +520,7 @@
 
   function draw(now) {
     const s = G.s;
-    ctx.clearRect(0, 0, boardPx, boardPx);
+    ctx.clearRect(0, 0, boardW, boardH);
     if (!s) { return; }
     ctx.save();
     if (view.shake) {
@@ -506,8 +532,9 @@
     }
     const busy = animating(now);
     drawTerrain(s, now);
+    drawExit(s);
     if (!busy) {
-      drawMarkers(s, now);
+      drawSpawns(s);
       if (s.phase === 'play') { drawThreats(s, now); drawIntents(s, now); drawHover(s, now); }
     }
     view.units.forEach(u => drawUnit(u, now, busy));
@@ -518,7 +545,7 @@
       if (k < 1) {
         ctx.fillStyle = C.file;
         ctx.globalAlpha = 1 - ease(k);
-        ctx.fillRect(0, 0, boardPx, boardPx);
+        ctx.fillRect(0, 0, boardW, boardH);
         ctx.globalAlpha = 1;
       } else { view.fade = null; }
     }
@@ -530,10 +557,10 @@
 
   function drawTerrain(s, now) {
     ctx.fillStyle = C.file;
-    ctx.fillRect(0, 0, boardPx, boardPx);
-    for (let r = 0; r < N; r++) {
-      for (let c = 0; c < N; c++) {
-        const t = s.tiles[r * N + c];
+    ctx.fillRect(0, 0, boardW, boardH);
+    for (let r = 0; r < s.rows; r++) {
+      for (let c = 0; c < s.cols; c++) {
+        const t = s.tiles[r * s.cols + c];
         const [x, y, w, h] = rectFor(c, r);
         ctx.fillStyle = (c + r) % 2 ? C.floorB : C.floorA;
         ctx.fillRect(x, y, w, h);
@@ -552,47 +579,65 @@
           ctx.restore();
         } else if (t === E.PIT) {
           const i = Math.max(3, cell * 0.08);
-          ctx.fillStyle = C.pit;
-          ctx.fillRect(x + i, y + i, w - i * 2, h - i * 2);
-          ctx.fillStyle = C.pitDeep;
-          ctx.fillRect(x + i, y + i, w - i * 2, Math.max(3, cell * 0.12));
-          ctx.save();
-          ctx.beginPath();
-          ctx.rect(x + i, y + i, w - i * 2, h - i * 2);
-          ctx.clip();
-          ctx.strokeStyle = 'rgba(20,22,26,0.16)';
-          for (let k = -w; k < w * 2; k += 6) { ctx.beginPath(); ctx.moveTo(x + k + h, y); ctx.lineTo(x + k, y + h); ctx.stroke(); }
-          ctx.restore();
+          const left = x + i, top = y + i, span = w - 2 * i;
+          const bottom = top + span;
+          // 尖刺坑是向下凹的暗穴，坑底三枚双色尖刺，与实心墙区别开。
+          ctx.fillStyle = C.wallShadow;
+          ctx.fillRect(left, top, span, span);
+          ctx.fillStyle = C.wall;
+          ctx.fillRect(left + 1, top + span * 0.16, span - 2, span * 0.84 - 1);
+          const pitch = span / 3;
+          for (let j = 0; j < 3; j++) {
+            const mid = left + pitch * (j + 0.5);
+            const tip = bottom - span * (j === 1 ? 0.60 : 0.45);
+            ctx.fillStyle = C.floorA;
+            ctx.beginPath();
+            ctx.moveTo(mid - pitch * 0.45, bottom - 1);
+            ctx.lineTo(mid, tip);
+            ctx.lineTo(mid + pitch * 0.45, bottom - 1);
+            ctx.fill();
+            ctx.fillStyle = C.pitDeep;
+            ctx.beginPath();
+            ctx.moveTo(mid, bottom - 1);
+            ctx.lineTo(mid, tip);
+            ctx.lineTo(mid + pitch * 0.45, bottom - 1);
+            ctx.fill();
+          }
         }
       }
     }
     ctx.strokeStyle = 'rgba(20,22,26,0.07)';
     ctx.lineWidth = 1;
-    for (let i = 0; i <= N; i++) {
-      const p = padPx + i * cell + 0.5;
-      ctx.beginPath(); ctx.moveTo(p, padPx); ctx.lineTo(p, padPx + N * cell); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(padPx, p); ctx.lineTo(padPx + N * cell, p); ctx.stroke();
+    for (let i = 0; i <= s.cols; i++) {
+      const x = padPx + i * cell + 0.5;
+      ctx.beginPath(); ctx.moveTo(x, padPx); ctx.lineTo(x, padPx + s.rows * cell); ctx.stroke();
+    }
+    for (let j = 0; j <= s.rows; j++) {
+      const y = padPx + j * cell + 0.5;
+      ctx.beginPath(); ctx.moveTo(padPx, y); ctx.lineTo(padPx + s.cols * cell, y); ctx.stroke();
     }
     ctx.strokeStyle = 'rgba(20,22,26,0.22)';
-    ctx.strokeRect(padPx + 0.5, padPx + 0.5, N * cell - 1, N * cell - 1);
+    ctx.strokeRect(padPx + 0.5, padPx + 0.5, s.cols * cell - 1, s.rows * cell - 1);
   }
 
-  function drawMarkers(s, now) {
+  function drawExit(s) {
     if (s.exit) {
       const [x, y, w] = rectFor(s.exit.c, s.exit.r, cell * 0.12);
-      const pulse = 0.55 + 0.45 * Math.sin(now / 260);
-      ctx.fillStyle = 'rgba(154,123,63,' + (0.1 + 0.1 * pulse).toFixed(3) + ')';
+      ctx.fillStyle = 'rgba(154,123,63,0.16)';
       ctx.fillRect(x, y, w, w);
       ctx.strokeStyle = C.gold;
       ctx.lineWidth = 2;
       ctx.strokeRect(x + 1, y + 1, w - 2, w - 2);
-      diamond(cx(s.exit.c), cy(s.exit.r), cell * (0.14 + 0.04 * pulse), null, C.gold, 2);
+      diamond(cx(s.exit.c), cy(s.exit.r) - cell * 0.11, cell * 0.14, null, C.gold, 2);
       ctx.fillStyle = C.gold;
       ctx.font = '600 ' + Math.max(8, Math.round(cell * 0.15)) + 'px ' + C.mono;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'alphabetic';
-      ctx.fillText('EXIT', cx(s.exit.c), y + w - 4);
+      ctx.fillText('EXIT', cx(s.exit.c), y + w - 3);
     }
+  }
+
+  function drawSpawns(s) {
     s.spawns.forEach(m => {
       const [x, y, w] = rectFor(m.c, m.r, cell * 0.14);
       const L = w * 0.28;
@@ -644,6 +689,7 @@
 
   function drawIntents(s, now) {
     s.enemies.forEach(e => {
+      if (E.shouldInterrupt(e)) { return; }
       const it = e.intent;
       if (it.k === 'beam') {
         const last = it.tiles[it.tiles.length - 1];
@@ -659,6 +705,12 @@
         ctx.stroke();
         ctx.setLineDash([]);
       } else if (it.k === 'move') {
+        if (it.via) {
+          const [c, r] = it.via;
+          arrow(cx(e.c), cy(e.r), cx(c), cy(r), 'rgba(74,107,130,0.55)');
+          arrow(cx(c), cy(r), cx(it.to[0]), cy(it.to[1]), 'rgba(74,107,130,0.75)');
+          return;
+        }
         const dc = it.to[0] - e.c, dr = it.to[1] - e.r;
         const x = cx(e.c) + dc * cell * 0.5, y = cy(e.r) + dr * cell * 0.5;
         const a = cell * 0.1;
@@ -688,6 +740,15 @@
       if (foe && pv) {
         const moved = pv.playerPart.find(e => e.t === 'move' && e.id === foe.id);
         if (moved) { arrow(cx(tc), cy(tr), cx(moved.tc), cy(moved.tr), C.accent); }
+      }
+    } else if (h.action === 'p' && E.legal(s, 'p')) {
+      ctx.strokeStyle = C.program;
+      ctx.lineWidth = 1.5;
+      for (const [dc, dr] of E.pulseOffsets(s)) {
+        const c = s.player.c + dc, r = s.player.r + dr;
+        if (c < 0 || r < 0 || c >= s.cols || r >= s.rows) { continue; }
+        const [x, y, w, h] = rectFor(c, r, 3);
+        ctx.strokeRect(x, y, w, h);
       }
     } else if (h.tile) {
       const [x, y, w] = rectFor(h.tile.c, h.tile.r, 2);
@@ -743,7 +804,7 @@
       diamond(x, y, S * 0.1, flash ? C.alert : C.accent);
     } else {
       const live = !busy ? s.enemies.find(e => e.id === u.id) : null;
-      const intent = live ? live.intent.k : null;
+      const intent = live && !E.shouldInterrupt(live) ? live.intent.k : null;
       const body = flash ? C.alert : C.steel;
       if (u.kind === 'crawler') {
         const h = S * 0.42;
@@ -802,6 +863,29 @@
         ctx.strokeRect(x - h * 0.62, y - h * 0.62, h * 1.24, h * 1.24);
         ctx.fillStyle = C.file;
         ctx.fillRect(x - h * 0.62, y - h * 0.12, h * 1.24, h * 0.24);
+      } else if (u.kind === 'diagonal' || u.kind === 'hopmine' || u.kind === 'blade') {
+        ctx.strokeStyle = body;
+        ctx.lineWidth = Math.max(2, S * 0.15);
+        ctx.lineCap = 'round';
+        const h = S * 0.43;
+        ctx.beginPath();
+        if (u.kind === 'diagonal') {
+          ctx.moveTo(x - h, y - h); ctx.lineTo(x + h, y + h);
+          ctx.moveTo(x + h, y - h); ctx.lineTo(x - h, y + h);
+        } else if (u.kind === 'hopmine') {
+          ctx.moveTo(x - h, y); ctx.lineTo(x + h, y);
+          ctx.moveTo(x, y - h); ctx.lineTo(x, y + h);
+        } else {
+          for (const dy of [-h * 0.65, h * 0.65]) {
+            ctx.moveTo(x - h, y + dy); ctx.lineTo(x + h, y + dy);
+          }
+        }
+        ctx.stroke();
+        ctx.lineCap = 'butt';
+        if (u.kind !== 'blade') {
+          ctx.fillStyle = C.file;
+          ctx.fillRect(x - S * 0.105, y - S * 0.105, S * 0.21, S * 0.21);
+        }
       }
       if (u.elite) {
         ctx.fillStyle = C.gold;
@@ -819,7 +903,7 @@
         }
       }
       if (live && !busy) {
-        const glyph = { strike: '!', sweep: '!', beam: '!', blast: '!', rest: 'z', charge: '…' }[intent];
+        const glyph = { strike: '!', sweep: '!', beam: '!', blast: '!', diagonal: '!', hopmine: '!', blade: '!', rest: 'z', charge: '…' }[intent];
         if (glyph) {
           const bx = x + cell * 0.3, by = y - cell * 0.3, br = cell * 0.13;
           const hot = glyph === '!';
@@ -882,7 +966,7 @@
           break;
         }
         case 'pulse': {
-          const rr = cell * (0.3 + 1.35 * ease(k));
+          const rr = cell * (0.3 + (f.wide ? 2.2 : 1.35) * ease(k));
           ctx.globalAlpha = 1 - k;
           diamond(x, y, rr, 'rgba(112,96,168,0.08)', C.program, 2.5 * (1 - k) + 0.5);
           break;
@@ -909,16 +993,21 @@
           const a = k < 0.15 ? k / 0.15 : k > 0.8 ? (1 - k) / 0.2 : 1;
           ctx.globalAlpha = a;
           const bh = Math.max(34, cell * 0.7);
-          const by = boardPx / 2 - bh / 2;
+          let by = boardH / 2 - bh / 2;
+          // 出口开启的横幅不能盖住刚刚出现的出口。
+          const exit = G.s.exit;
+          if (exit && Math.abs(cy(exit.r) - boardH / 2) < (cell + bh) / 2) {
+            by += (cy(exit.r) < boardH / 2 ? 1 : -1) * Math.ceil((cell + bh) / 2);
+          }
           ctx.fillStyle = 'rgba(245,242,237,0.92)';
-          ctx.fillRect(0, by, boardPx, bh);
+          ctx.fillRect(0, by, boardW, bh);
           ctx.fillStyle = f.color;
-          ctx.fillRect(0, by, boardPx, 2);
-          ctx.fillRect(0, by + bh - 2, boardPx, 2);
+          ctx.fillRect(0, by, boardW, 2);
+          ctx.fillRect(0, by + bh - 2, boardW, 2);
           ctx.font = '800 ' + Math.max(14, Math.round(cell * 0.3)) + 'px ' + C.sans;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText(f.text, boardPx / 2, by + bh / 2 + 1);
+          ctx.fillText(f.text, boardW / 2, by + bh / 2 + 1);
           break;
         }
         default: break;
@@ -977,16 +1066,36 @@
     el.turn.textContent = pad(s.turn, 3);
     el.time.textContent = fmtTime(G.timeMs);
     el.pulse.disabled = !(s.phase === 'play' && p.charge >= cost);
+    el.pulse.title = s.patches.widepulse ? '推开菱形 12 格内的敌人（空格）' : '推开周围八格的敌人（空格）';
+    el.wait.title = s.openingMoves > 0 ? '提前结束首回合的连动（Z）' : '原地待机一回合（Z）';
     el.wait.disabled = s.phase !== 'play';
     el.status.textContent = s.phase === 'over' ? '信号中断 · 扇区 ' + pad(s.sector)
-      : (s.mode === 'daily' ? 'DAILY ' + s.date.slice(5) + ' · ' : '') + 'SECTOR ' + pad(s.sector) + ' · TURN ' + pad(s.turn, 3);
+      : modeName(s.mode) + ' · ' + 'SECTOR ' + pad(s.sector) + ' · TURN ' + pad(s.turn, 3);
     el.status.classList.toggle('is-alert', s.phase === 'over' || p.hp <= 1);
-    el.modes.querySelectorAll('.pg-mode').forEach(b => b.classList.toggle('is-active', b.dataset.mode === G.mode));
-    el.dailyDate.textContent = 'DAILY ' + today().slice(5);
+    el.modes.querySelectorAll('.pg-mode').forEach(b => {
+      b.classList.toggle('is-active', b.dataset.mode === s.mode);
+      b.setAttribute('aria-pressed', String(b.dataset.mode === s.mode));
+    });
+    const map = E.MAPS[s.mode];
+    el.timing.textContent = (s.sector === 10 ? '第 10 扇区不追加增援；' :
+      '单个扇区超过 ' + map.overtime + ' 回合后开始呼叫超时增援（不计分）；') +
+      '超过 ' + map.decay + ' 回合后每 ' + E.DECAY_EVERY + ' 回合扣 1 点生命。';
     renderPatches();
     renderLegend();
     renderLog();
     updateHint();
+  }
+
+  function patchEffect(s, key) {
+    const count = s.patches[key];
+    switch (key) {
+      case 'hull': return '生命上限 +' + count + '（现为 ' + s.player.maxHp + '）';
+      case 'slam': return '撞墙、撞敌或撞击重装时伤害 +' + count;
+      case 'capacitor': return '脉冲所需充能 −' + count + '（现需 ' + E.pulseCost(s) + ' 点）';
+      case 'starter': return '每扇区首回合多走 ' + count + ' 步（最多加 10 步）';
+      case 'shield': return '每扇区挡 1 次伤害 · ' + (s.player.shield ? '可用' : '已消耗');
+      default: return E.PATCHES[key].desc;
+    }
   }
 
   function renderPatches() {
@@ -1003,10 +1112,13 @@
     }
     owned.forEach(k => {
       const li = document.createElement('li');
-      li.title = E.PATCHES[k].desc;
       li.innerHTML = '<span class="pg-patch-item-name"></span><span class="pg-patch-item-stack"></span>';
       li.firstChild.textContent = E.PATCHES[k].name;
       li.lastChild.textContent = s.patches[k] > 1 ? '×' + s.patches[k] : '';
+      const effect = document.createElement('span');
+      effect.className = 'pg-patch-item-effect';
+      effect.textContent = patchEffect(s, k);
+      li.appendChild(effect);
       el.patchList.appendChild(li);
     });
   }
@@ -1015,9 +1127,12 @@
     crawler: '<rect x="4" y="4" width="14" height="14" fill="#4a6b82"/><rect x="8" y="8" width="6" height="6" fill="#f5f2ed"/><rect x="10" y="10" width="2" height="2" fill="#4a6b82"/>',
     lancer: '<path d="M11 3 L19 18 L3 18 Z" fill="#4a6b82"/>',
     bomber: '<circle cx="11" cy="11" r="7.5" fill="#f5f2ed" stroke="#4a6b82" stroke-width="2.6"/><circle cx="11" cy="11" r="2.6" fill="#4a6b82"/>',
-    brute: '<rect x="2" y="2" width="18" height="18" fill="#4a6b82"/><rect x="5.5" y="5.5" width="11" height="11" fill="none" stroke="#f5f2ed" stroke-width="1.6"/><rect x="5.5" y="10" width="11" height="2" fill="#f5f2ed"/>'
+    brute: '<rect x="2" y="2" width="18" height="18" fill="#4a6b82"/><rect x="5.5" y="5.5" width="11" height="11" fill="none" stroke="#f5f2ed" stroke-width="1.6"/><rect x="5.5" y="10" width="11" height="2" fill="#f5f2ed"/>',
+    diagonal: '<path d="M5 5L17 17M5 17L17 5" stroke="#4a6b82" stroke-width="3" stroke-linecap="round"/><rect x="10" y="10" width="2" height="2" fill="#f5f2ed"/>',
+    hopmine: '<path d="M4 11H18M11 4V18" stroke="#4a6b82" stroke-width="3" stroke-linecap="round"/><rect x="10" y="10" width="2" height="2" fill="#f5f2ed"/>',
+    blade: '<path d="M4 7H18M4 15H18" stroke="#4a6b82" stroke-width="3" stroke-linecap="round"/>'
   };
-  const UNLOCK = { crawler: 1, lancer: 2, bomber: 3, brute: 4 };
+  const UNLOCK = E.ENEMY_UNLOCK;
   let legendSector = -1;
   function renderLegend() {
     const sector = G.s.sector;
@@ -1051,11 +1166,13 @@
     });
   }
 
-  const DEFAULT_HINT = '方向键 / WASD 移动，撞向敌人就是推击 · 空格 脉冲 · Z 待机';
-  const TOUCH_HINT = '点相邻的格子移动或推击，也可以在棋盘上滑动 · 下方按钮放脉冲或待机';
+  const DEFAULT_HINT = '点击任意方向走一格，正对角不动 · WASD / 方向键移动 · 空格脉冲 · Z 待机';
+  const TOUCH_HINT = '点击或滑动走一格，正对角不动 · 撞向敌人就是推击';
   let flashUntil = 0;
   function setHint(text, level) {
-    el.hint.textContent = text;
+    const s = G.s;
+    const opening = s && s.phase === 'play' && s.sectorTurn === 0 && s.patches.starter > 0;
+    el.hint.textContent = opening ? '首回合可再走 ' + (s.openingMoves + 1) + ' 步 · ' + text : text;
     el.hint.classList.toggle('is-alert', level === 'alert');
     el.hint.classList.toggle('is-good', level === 'good');
   }
@@ -1076,14 +1193,15 @@
       if (d) { setHint(d.text, d.level); return; }
     }
     if (s.exit) { setHint('扇区已清空，走进金色出口进入下一个扇区', 'good'); return; }
-    if (s.sectorTurn >= E.DECAY) {
-      const left = E.DECAY_EVERY - ((s.sectorTurn - E.DECAY) % E.DECAY_EVERY);
+    if (s.sectorTurn >= E.MAPS[s.mode].decay) {
+      const left = E.DECAY_EVERY - ((s.sectorTurn - E.MAPS[s.mode].decay) % E.DECAY_EVERY);
       setHint('信号正在衰减：再过 ' + left + ' 回合扣 1 点生命，尽快清空扇区', 'alert');
       return;
     }
-    if (s.sectorTurn > E.OVERTIME) { setHint('拖太久了：超时增援不断出现且不计分，第 ' + E.DECAY + ' 回合起信号衰减', 'alert'); return; }
+    if (s.sector !== 10 && s.sectorTurn > E.MAPS[s.mode].overtime) { setHint('拖太久了：超时增援不断出现且不计分，超过 ' + E.MAPS[s.mode].decay + ' 回合后信号衰减', 'alert'); return; }
     const threat = E.threatTiles(s).some(t => t.c === s.player.c && t.r === s.player.r);
     if (threat) { setHint('你脚下这一格下回合会挨打：移开，或者推开打你的那个', 'alert'); return; }
+    if (s.openingMoves > 0) { setHint('敌人等你走完才动；待机或脉冲可以提前交回合'); return; }
     setHint(matchMedia('(pointer: coarse)').matches ? TOUCH_HINT : DEFAULT_HINT);
   }
 
@@ -1112,7 +1230,8 @@
   }
 
   function pick(i) {
-    if (G.s.phase !== 'choose') { return; }
+    if (!E.legal(G.s, String(i)) || G.s.phase !== 'choose') { return; }
+    if (animating()) { finishAnim(); }
     el.choice.hidden = true;
     act(String(i));
     el.canvas.focus({ preventScroll: true });
@@ -1120,15 +1239,16 @@
 
   /* ------------------------------------------------------------ 结算 */
   function bestRecord() {
-    try { return JSON.parse(store.get(KEYS.best)) || null; } catch { return null; }
+    try { return JSON.parse(store.get(KEYS.best + ':' + G.mode)) || null; } catch { return null; }
   }
 
   function showResult() {
+    if (G.s.phase !== 'over') { return; }
     const s = G.s;
     const best = bestRecord();
     const isBest = !best || s.score > best.score;
-    if (isBest) { store.set(KEYS.best, JSON.stringify({ score: s.score, sector: s.sector, at: Date.now() })); }
-    el.resultEyebrow.textContent = 'SIGNAL LOST · ' + (s.mode === 'daily' ? '每日挑战 ' + s.date : '随机扇区');
+    if (isBest) { store.set(KEYS.best + ':' + G.mode, JSON.stringify({ score: s.score, sector: s.sector, at: Date.now() })); }
+    el.resultEyebrow.textContent = 'SIGNAL LOST · ' + modeName(s.mode);
     el.resultTitle.textContent = '巡检中断';
     el.resultSub.textContent = '在第 ' + s.sector + ' 扇区失去信号。' + (isBest && s.score > 0 ? '这是这台设备上的最好成绩。' : best ? '这台设备的最好成绩是 ' + best.score + ' 分。' : '');
     const stats = [
@@ -1170,7 +1290,7 @@
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
         body: JSON.stringify({
-          name, submissionId: run, rules: s.rules, mode: s.mode, seed: s.seed, date: s.date, actions: s.log,
+          name, submissionId: run, rules: s.rules, mode: s.mode, seed: s.seed, actions: s.log,
           score: s.score, sector: s.sector, kills: s.kills, turns: s.turn, timeMs: Math.round(G.timeMs)
         })
       });
@@ -1208,10 +1328,9 @@
 
   function renderBoard() {
     const tab = G.boardTab;
-    const day = today();
-    let rows = G.scores.slice();
-    el.boardRule.textContent = tab === 'latest' ? '所有模式按保存时间倒序' : tab === 'daily' ? '今天（' + day + '）的每日挑战 · 分数 → 扇区 → 回合数' : '排名依据：分数 → 扇区 → 回合数（越少越好）';
-    if (tab === 'daily') { rows = rows.filter(r => r.mode === 'daily' && r.date === day); }
+    const label = modeName(G.mode);
+    let rows = G.scores.filter(row => row.mode === G.mode);
+    el.boardRule.textContent = label + (tab === 'latest' ? ' · 按保存时间倒序' : ' · 分数 → 扇区 → 回合数（越少越好）');
     if (tab === 'latest') { rows.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)); }
     else { rows.sort((a, b) => (b.score - a.score) || (b.sector - a.sector) || (a.turns - b.turns) || (a.timeMs - b.timeMs)); }
     rows = rows.slice(0, 20);
@@ -1222,7 +1341,7 @@
       return;
     }
     if (!rows.length) {
-      el.boardState.textContent = tab === 'daily' ? '今天还没有人挑战，打一局来占个位。' : '还没有任何记录。';
+      el.boardState.textContent = label + '暂无记录。';
       return;
     }
     el.boardState.textContent = '';
@@ -1234,7 +1353,7 @@
       li.children[1].textContent = row.name || '匿名玩家';
       li.children[2].textContent = '扇区 ' + (row.sector || 1);
       li.children[3].textContent = String(row.score || 0);
-      li.children[4].textContent = row.mode === 'daily' ? '每日 ' + String(row.date || '').slice(5) : '随机';
+      li.children[4].textContent = label;
       if (row.createdAt) { li.title = '保存时间：' + new Date(row.createdAt * 1000).toLocaleString('zh-CN', { hour12: false }); }
       el.boardList.appendChild(li);
     });
@@ -1274,30 +1393,37 @@
 
   function tileAt(event) {
     const rect = el.canvas.getBoundingClientRect();
-    const x = event.clientX - rect.left - padPx, y = event.clientY - rect.top - padPx;
+    const x = (event.clientX - rect.left) * boardW / rect.width - padPx;
+    const y = (event.clientY - rect.top) * boardH / rect.height - padPx;
     const c = Math.floor(x / cell), r = Math.floor(y / cell);
-    return c >= 0 && r >= 0 && c < N && r < N ? { c, r } : null;
+    return c >= 0 && r >= 0 && c < G.s.cols && r < G.s.rows ? { c, r, x, y } : null;
+  }
+  function dominant(dx, dy) {
+    // 浏览器可能将点击位置取整到 CSS 像素，两轴合计最多相差一个像素。
+    if (Math.abs(Math.abs(dx) - Math.abs(dy)) <= 1) { return null; }
+    if (Math.abs(dx) > Math.abs(dy)) { return dx > 0 ? 'r' : 'l'; }
+    return dy > 0 ? 'd' : 'u';
   }
   function dirTo(t) {
     const p = G.s.player;
-    const dc = t.c - p.c, dr = t.r - p.r;
-    if (Math.abs(dc) + Math.abs(dr) !== 1) { return null; }
-    return 'urdl'[DIR_VEC.findIndex(d => d[0] === dc && d[1] === dr)];
+    if (t.c === p.c && t.r === p.r) { return null; }
+    return dominant(t.x - (p.c + 0.5) * cell, t.y - (p.r + 0.5) * cell);
   }
 
   let down = null;
   el.canvas.addEventListener('pointerdown', event => {
-    if (!event.isPrimary) { return; }
-    down = { x: event.clientX, y: event.clientY, type: event.pointerType };
+    if (!event.isPrimary || event.button !== 0 || !tileAt(event)) { return; }
+    down = { x: event.clientX, y: event.clientY, id: event.pointerId };
     try { el.canvas.setPointerCapture(event.pointerId); } catch {}
   });
   el.canvas.addEventListener('pointerup', event => {
-    if (!down || !G.s) { return; }
+    if (!down || down.id !== event.pointerId || !G.s) { return; }
     const dx = event.clientX - down.x, dy = event.clientY - down.y;
     down = null;
     if (G.s.phase !== 'play') { return; }
     if (Math.hypot(dx, dy) > 26) {
-      act(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'r' : 'l') : (dy > 0 ? 'd' : 'u'));
+      const swipe = dominant(dx, dy);
+      if (swipe) { act(swipe); }
       return;
     }
     const t = tileAt(event);
@@ -1305,15 +1431,15 @@
     const dir = dirTo(t);
     if (dir) { act(dir); return; }
     const info = describeTile(t.c, t.r);
-    if (t.c === G.s.player.c && t.r === G.s.player.r) { flashHint('这是你。点相邻的格子移动；原地不动用「待机」'); }
-    else if (info) { flashHint(info.text); }
+    if (t.c === G.s.player.c && t.r === G.s.player.r) { flashHint('这是你。点击其他方向走一格；原地不动用「待机」'); }
+    else { flashHint(info ? info.text : '正对角不移动，请稍偏向想走的方向'); }
   });
   el.canvas.addEventListener('pointercancel', () => { down = null; });
   el.canvas.addEventListener('pointermove', event => {
     if (event.pointerType !== 'mouse' || !G.s || G.s.phase !== 'play') { return; }
     const t = tileAt(event);
     const dir = t ? dirTo(t) : null;
-    const next = dir ? { action: dir } : t ? { tile: t } : null;
+    const next = dir ? { action: dir } : t ? { tile: { c: t.c, r: t.r } } : null;
     const same = JSON.stringify(next) === JSON.stringify(G.hover);
     if (!same) { G.hover = next; updateHint(); kick(); }
   });
@@ -1330,7 +1456,6 @@
     if (!b) { return; }
     const mode = b.dataset.mode;
     if (mode === G.mode && inProgress()) { return; }
-    if (mode === 'daily') { G.boardTab = 'daily'; syncTabs(); renderBoard(); }
     askNew(mode);
   });
   el.confirmYes.addEventListener('click', () => { el.confirm.hidden = true; newRun(G.pendingMode || G.mode); el.canvas.focus({ preventScroll: true }); });
@@ -1369,7 +1494,14 @@
       html.classList.toggle('pg-preview', !value);
       document.body.inert = !value;
       if (!value) { G.hover = null; }
-      if (value) { setTimeout(() => { el.canvas.focus({ preventScroll: true }); }, 60); }
+      if (value) {
+        setTimeout(() => {
+          if (!G.active) { return; }
+          revealBoard();
+          const target = el.choice.hidden ? el.canvas : el.choiceList.querySelector('button');
+          if (target) { target.focus({ preventScroll: true }); }
+        }, 60);
+      }
       kick();
     }
     window.GameOSModule = {
@@ -1412,10 +1544,12 @@
 
   /* ------------------------------------------------------------ 启动 */
   readColors();
-  if (!restore()) { newRun('free'); }
+  if (!restore()) { newRun('small'); }
   syncView();
   layout();
   refreshAll();
+  if (G.s.phase === 'choose') { showChoice(); }
+  if (!embedded) { window.addEventListener('load', revealBoard, { once: true }); }
   loadScores();
   kick();
   window.PG_DEBUG = { state: () => G.s, act, view };

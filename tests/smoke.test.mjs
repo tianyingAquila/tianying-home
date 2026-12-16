@@ -55,13 +55,13 @@ test('塔防：当前和各冻结旧版本分段回放都与整段回放一致',
   }
 });
 
-test('清障协议：同一局整段重放结果一致，后台校验能认出改过的分数', async () => {
+test('清障协议：同一局整段重放结果一致，校验器拒绝无效模式和操作', async () => {
   const { createRequire } = await import('node:module');
   const require = createRequire(import.meta.url);
   const E = require('../assets/js/game/purge/engine.js');
   const { verify } = require('../tools/verify_purge.js');
   // 一个只看一步的简单机器人：不白挨打就行，确保能走过好几个扇区再结束
-  const s = E.create(E.dailySeed('2026-12-11'), { mode: 'daily', date: '2026-12-11' });
+  const s = E.create(20261211, { mode: 'small' });
   for (let n = 0; n < 4000 && s.phase !== 'over'; n++) {
     if (s.phase === 'choose') { E.act(s, '0'); continue; }
     let best = 'w', bestV = -Infinity;
@@ -74,7 +74,8 @@ test('清障协议：同一局整段重放结果一致，后台校验能认出�
     E.act(s, best);
   }
   assert.equal(s.phase, 'over');
-  const out = verify({ seed: s.seed, mode: 'daily', date: '2026-12-11', actions: s.log, rules: E.RULES });
+  const out = verify({ seed: s.seed, mode: s.mode, actions: s.log, rules: E.RULES });
   assert.deepEqual(out, Object.assign({ ok: true }, E.summary(s)));
-  assert.equal(verify({ seed: s.seed + 1, mode: 'daily', date: '2026-12-11', actions: s.log }).ok, false);
+  assert.equal(verify({ seed: s.seed, mode: 'unknown', actions: s.log }).ok, false);
+  assert.equal(verify({ seed: s.seed, mode: s.mode, actions: s.log + 'w' }).ok, false);
 });
