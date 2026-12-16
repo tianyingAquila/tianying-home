@@ -17,7 +17,7 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  var RULES = "p1.2";
+  var RULES = "p1.3";
   var COLS = 7;
   var MAPS = {
     small: { name: "小地图", rows: 7, overtime: 42, decay: 72 },
@@ -281,6 +281,40 @@
     });
   }
 
+  /* 站在 (c, r) 时这一击能否打到玩家；能则返回要打的格子 */
+  function attackFrom(s, type, c, r) {
+    var at = { c: c, r: r };
+    var hits = function (t) { return t.some(function (x) { return playerAt(s, x[0], x[1]); }); };
+    if (type === "blade") {
+      // 固定本回合攻击方向，红格与伤害使用同一组坐标。
+      for (var side = 0; side < DIRS.length; side++) {
+        var o = DOUBLE_CROSS[side], cross = DIRS[(side + 1) % 4];
+        var row = pattern(s, at, [[o[0] - cross[0], o[1] - cross[1]], o, [o[0] + cross[0], o[1] + cross[1]]]);
+        if (hits(row)) { return row; }
+      }
+      return null;
+    }
+    var tiles = pattern(s, at, type === "diagonal" ? DIAGONALS : DOUBLE_CROSS);
+    return hits(tiles) ? tiles : null;
+  }
+
+  /* 从 (c, r) 出发找最近的合格站位，返回沿最短路的第一步 */
+  function seekSpot(s, c0, r0, reserved, good) {
+    var seen = {}, q = [[c0, r0, null]];
+    seen[idx(c0, r0)] = true;
+    for (var h = 0; h < q.length; h++) {
+      for (var d = 0; d < 4; d++) {
+        var nc = q[h][0] + DIRS[d][0], nr = q[h][1] + DIRS[d][1];
+        if (seen[idx(nc, nr)] || !walkable(s, nc, nr) || reserved[idx(nc, nr)]) { continue; }
+        seen[idx(nc, nr)] = true;
+        var first = q[h][2] || [nc, nr];
+        if (good(nc, nr)) { return first; }
+        q.push([nc, nr, first]);
+      }
+    }
+    return null;
+  }
+
   function plan(s, e, dist, reserved) {
     var p = s.player;
     e.displaced = false;
@@ -288,26 +322,14 @@
     var to, via = null;
     if (e.type === "diagonal" || e.type === "hopmine" || e.type === "blade") {
       if (e.rest > 0) { e.intent = { k: "rest" }; return; }
-      var tiles;
-      if (e.type === "blade") {
-        // 固定本回合攻击方向，红格与伤害使用同一组坐标。
-        for (var side = 0; side < DIRS.length; side++) {
-          var o = DOUBLE_CROSS[side], cross = DIRS[(side + 1) % 4];
-          var row = pattern(s, e, [[o[0] - cross[0], o[1] - cross[1]], o,
-            [o[0] + cross[0], o[1] + cross[1]]]);
-          if (row.some(function (t) { return playerAt(s, t[0], t[1]); })) { tiles = row; break; }
-        }
-      } else {
-        tiles = pattern(s, e, e.type === "diagonal" ? DIAGONALS : DOUBLE_CROSS);
-      }
-      if (tiles && tiles.some(function (t) { return playerAt(s, t[0], t[1]); })) {
-        e.intent = { k: e.type, tiles: tiles };
-        return;
-      }
-      to = stepToward(s, e, dist, reserved);
-      if (e.type === "blade" && to) {
-        var further = stepToward(s, { c: to[0], r: to[1] }, dist, reserved);
-        if (further) { via = to; to = further; }
+      var tiles = attackFrom(s, e.type, e.c, e.r);
+      if (tiles) { e.intent = { k: e.type, tiles: tiles }; return; }
+      /* 走向"能打到你"的站位，而不是贴脸发呆；到位后先亮红格，下回合才出手 */
+      var canHit = function (c, r) { return !!attackFrom(s, e.type, c, r); };
+      to = seekSpot(s, e.c, e.r, reserved, canHit) || stepToward(s, e, dist, reserved);
+      if (e.type === "blade" && to && !canHit(to[0], to[1])) {
+        var further = seekSpot(s, to[0], to[1], reserved, canHit) || stepToward(s, { c: to[0], r: to[1] }, dist, reserved);
+        if (further && !(further[0] === e.c && further[1] === e.r)) { via = to; to = further; }
       }
     } else if (e.type === "crawler") {
       if (adj) { e.intent = { k: "strike", tiles: [[p.c, p.r]] }; return; }
