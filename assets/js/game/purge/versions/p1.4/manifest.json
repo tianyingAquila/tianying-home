@@ -1,0 +1,9 @@
+{
+  "rules": "p1.4",
+  "files": {
+    "engine.js": "8db95b770e51361dd1af8863fe8d9be6c46849385ce5656fec6cee243867bee9",
+    "ui.js": "2ed70e677f348821cac88c38c0cad9dcc327249894e69296cdee00ae398240bc",
+    "purge.css": "0c730b44eb9bc53f747e6a89ce0aee51d4eb3e94905c9ae06dd2b571b829fa78",
+    "stage.html": "70490bde1d9c15106071e2d7009439e4e7333ed5060fcdb70df1a073b3299f55"
+  }
+}

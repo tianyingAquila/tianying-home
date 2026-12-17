@@ -3,9 +3,10 @@
    规则全部在 engine.js；这里只负责：画棋盘、播放每回合的动画、读输入、
    侧栏与记录榜，以及嵌进 GAME OS 卡带时的桥接（window.GameOSModule）。
 
-   后台接口（仓库里没有服务端，按扫雷 / 塔防同一套约定预留）：
+   后台接口：
      GET  api.php?action=pg_scores
-          → { ok: true, data: [ {id, name, mode, score, sector, kills, turns, timeMs, rules, createdAt} ] }
+          → { ok: true, data: [ {id, name, mode, score, sector, kills, turns, timeMs, rules, createdAt, hasReplay} ] }
+     GET  api.php?action=pg_replay&id=... 单局另含 seed 和 actions
      POST api.php?action=pg_score   Content-Type: application/json
           { name, submissionId, rules, mode, seed, actions, score, sector, kills, turns, timeMs }
           → { ok: true, data: [...更新后的榜单] } 或 { ok: false, error: "原因" }
@@ -16,8 +17,8 @@
   const E = window.PurgeEngine;
   const modeName = mode => E.MAPS[mode].name;
   const API = 'api.php';
-  const KEYS = { run: 'tianying:purge:run', name: 'tianying:purge:name', best: 'tianying:purge:best' };
-  const DIR_VEC = E.DIRS;
+  const KEYS = { run: 'tianying:purge:run', name: 'tianying:purge:name', best: 'tianying:purge:best:' + E.RULES };
+  const DIR_VEC = E.MOVES;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const $ = id => document.getElementById(id);
   const html = document.documentElement;
@@ -162,7 +163,7 @@
     if (animating()) { finishAnim(); }
     if (!E.legal(s, action)) {
       if (s.phase === 'play' && action === 'p') { flashHint('脉冲还在充能：每击毁一个坏块 +1 充能', true); }
-      else if (s.phase === 'play' && 'urdl'.includes(action)) { flashHint('那边是墙或尖刺坑，走不过去', true); }
+      else if (s.phase === 'play' && E.DIR_KEYS.includes(action)) { flashHint('那边是墙或尖刺坑，走不过去', true); }
       return;
     }
     flashUntil = 0;
@@ -209,8 +210,8 @@
     const p = preview(action);
     if (!p) { return null; }
     let head;
-    if ('urdl'.includes(action)) {
-      const d = 'urdl'.indexOf(action);
+    if (E.DIR_KEYS.includes(action)) {
+      const d = E.DIR_KEYS.indexOf(action);
       const tc = s.player.c + DIR_VEC[d][0], tr = s.player.r + DIR_VEC[d][1];
       const foe = E.enemyAt(s, tc, tr);
       if (foe) {
@@ -235,6 +236,7 @@
   }
 
   const INTENT_TEXT = {
+    boss: '已锁定一侧 2×3 格，伤害 2 点', stun: '眩晕中，无法行动',
     move: '正在逼近', idle: '原地观望', strike: '下回合攻击它锁定的格子', beam: '下回合沿红线发射射线',
     diagonal: '斜角四格各打 2 点，然后瞬移', hopmine: '正方向隔两格的四点，各打 1 点', blade: '锁定前方第二排三格，各打 1 点',
     sweep: '下回合横扫三格', blast: '已引信：下回合炸开周围 3×3', rest: '刚出过力，这回合歇着', charge: '射线充能中，这回合不能开火'
@@ -268,6 +270,9 @@
     };
     events.forEach(e => {
       switch (e.t) {
+        case 'absorb': addLog('分流装甲抵消 1 点伤害', 'good'); break;
+        case 'surge': addLog('三相超频 · 立即再行动一次', 'good'); break;
+        case 'stun': addLog('脉冲眩晕了' + unitType(e.id), 'good'); break;
         case 'kill': addLog((e.chain ? '借刀击毁' : '击毁') + NAMES[e.type] + (e.gain ? ' +' + e.gain : '（增援不计分）'), e.chain && e.gain ? 'good' : ''); break;
         case 'fall': addLog(NAMES[e.type] + '坠入尖刺坑' + (e.gain ? ' +' + e.gain : '（增援不计分）')); break;
         case 'hurt': addLog(e.cause === 'decay' ? '信号衰减，扣 1 点生命' : '受到 ' + e.n + ' 点伤害' + (e.cause === 'blast' ? '（爆炸）' : NAMES[e.cause] ? '（' + NAMES[e.cause] + '）' : ''), 'alert'); break;
@@ -310,8 +315,7 @@
     afterAnim();
   }
 
-  function schedule(before, events) {
-    const now = performance.now();
+  function schedule(before, events, now = performance.now()) {
     const speed = reduced.matches ? 0.5 : 1;
     // 动画从上一回合的画面出发
     view.units.clear();
@@ -395,6 +399,11 @@
           }
           break;
         }
+        case 'boss':
+          fx('tiles', at, 420, {tiles: e.tiles, color: C.alert});
+          shake(T(at), 4);
+          cursor += 150;
+          break;
         case 'diagonal': case 'hopmine': case 'blade':
           fx('tiles', at, 260, { tiles: e.tiles, color: C.alert });
           break;
@@ -410,15 +419,18 @@
           break;
         }
         case 'detonate': if (u) { u.dieAt = T(at); u.dieHow = 'burst'; } break;
-        case 'blast': fx('blast', at, 460, { c: e.c, r: e.r }); shake(at, 5); break;
+        case 'blast': fx('blast', at, 460, { c: e.c, r: e.r }); shake(T(at), 5); break;
         case 'hurt': {
           const pl = view.units.get(0);
           pl.flashAt.push(T(at + 30));
           pl.hpAt.push({ t: T(at + 30), hp: Math.max(0, (pl.hpAt.length ? pl.hpAt[pl.hpAt.length - 1].hp : pl.hp) - e.n) });
           float(at + 30, e.c, e.r - 0.2, e.cause === 'decay' ? '衰减 -1' : '-' + e.n, C.alert);
-          shake(at + 30, 7);
+          shake(T(at + 30), 7);
           break;
         }
+        case 'surge': fx('banner', at, 800, {text:'三相超频 · 额外行动', color:C.program}); cursor += 550; break;
+        case 'absorb': float(at, e.c, e.r, '减伤 1', C.gain); break;
+        case 'stun': float(at, e.c, e.r, '眩晕', C.program); break;
         case 'shield': fx('ring', at + 30, 420, { c: e.c, r: e.r, color: C.program }); float(at + 30, e.c, e.r - 0.2, '护盾', C.program); break;
         case 'cancel': float(at, e.c, e.r - 0.2, '打断', C.accent); break;
         case 'pulse': fx('pulse', at, 420, { c: e.c, r: e.r, wide: e.wide }); break;
@@ -447,9 +459,9 @@
     view.end = T(cursor + 300);
   }
 
-  function shake(at, amp) {
+  function shake(t0, amp) {
     if (reduced.matches) { return; }
-    view.shake = { t0: performance.now() + at, dur: 260, amp };
+    view.shake = { t0, dur: 260, amp };
   }
 
   function afterAnim() {
@@ -474,17 +486,18 @@
     if (offset) { window.scrollTo({ top: window.scrollY + offset, behavior: 'instant' }); }
   }
 
-  function layout() {
+  function layout(now = performance.now()) {
     readColors();
     const { cols, rows } = G.s;
     const boxW = el.box.clientWidth;
     const vh = innerHeight || 700;
-    const reserve = embedded ? 166 : (innerWidth <= 620 ? 198 : 236);
+    const reserve = window.PurgeReplay ? el.box.getBoundingClientRect().top + scrollY + 24
+      : embedded ? 166 : (innerWidth <= 620 ? 198 : 236);
     padPx = boxW < 380 ? 6 : 10;
     const widthPerCell = (boxW - 12 - padPx * 2) / cols;
     const heightPerCell = (vh - reserve - padPx * 2) / rows;
     // 通常保留至少 34px 的触控格；极矮的卡带窗口以完整棋盘为先。
-    const minimum = Math.min(34, Math.max(24, (vh - 16 - padPx * 2) / rows));
+    const minimum = window.PurgeReplay ? 22 : Math.min(34, Math.max(24, (vh - 16 - padPx * 2) / rows));
     cell = Math.floor(Math.min(widthPerCell, Math.max(minimum, heightPerCell), 92));
     cell = Math.max(1, cell);
     boardW = cell * cols + padPx * 2;
@@ -495,7 +508,7 @@
     el.canvas.width = Math.round(boardW * dpr);
     el.canvas.height = Math.round(boardH * dpr);
     ctx.setTransform(el.canvas.width / boardW, 0, 0, el.canvas.height / boardH, 0, 0);
-    draw(performance.now());
+    draw(now);
   }
 
   const cx = c => padPx + (c + 0.5) * cell;
@@ -728,8 +741,8 @@
   function drawHover(s, now) {
     const h = G.hover;
     if (!h) { return; }
-    if (h.action && 'urdl'.includes(h.action)) {
-      const d = DIR_VEC['urdl'.indexOf(h.action)];
+    if (h.action && E.DIR_KEYS.includes(h.action)) {
+      const d = DIR_VEC[E.DIR_KEYS.indexOf(h.action)];
       const tc = s.player.c + d[0], tr = s.player.r + d[1];
       const [x, y, w] = rectFor(tc, tr, 2);
       const pv = preview(h.action);
@@ -778,6 +791,46 @@
     if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 1; ctx.stroke(); }
   }
 
+  // 四块护板围绕同一个核心。白色缺口与外侧的红色导轨指向已锁定的攻击面。
+  function drawCore(x, y, size, live, hp, maxHp, flash) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(size, size);
+    const stunned = live && live.stun > 0;
+    const accent = stunned ? C.program : C.alert;
+    ctx.fillStyle = 'rgba(20,22,26,.2)';
+    ctx.fillRect(-.86, -.83, 1.78, 1.78);
+    ctx.fillStyle = flash ? accent : C.wall;
+    ctx.fillRect(-.9, -.9, 1.8, 1.8);
+    for (let i = 0; i < 4; i++) {
+      ctx.rotate(Math.PI / 2);
+      ctx.fillStyle = flash ? C.file : '#635d5a';
+      ctx.beginPath();
+      ctx.moveTo(-.81,-.81); ctx.lineTo(-.04,-.81); ctx.lineTo(-.04,-.63);
+      ctx.lineTo(-.63,-.04); ctx.lineTo(-.81,-.04); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = C.bone;
+      ctx.fillRect(-.73,-.73,.09,.09);
+    }
+    diamond(0, 0, .6, accent, C.file, .035);
+    diamond(0, 0, .37, C.wallShadow);
+    ctx.fillStyle = C.file;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = 'bold .24px ' + C.mono;
+    ctx.fillText(stunned ? 'Z' : String(hp), 0, 0, .54);
+    ctx.fillStyle = C.wallShadow;
+    ctx.fillRect(-.77,.65,1.54,.14);
+    ctx.fillStyle = C.gold;
+    ctx.fillRect(-.75,.67,1.5 * Math.max(0,hp) / maxHp,.1);
+    if (live && live.intent.k === 'boss' && !stunned) {
+      ctx.rotate(live.intent.dir * Math.PI / 2);
+      ctx.fillStyle = C.alert;
+      ctx.fillRect(-.78,-.98,1.56,.12);
+      ctx.fillStyle = C.file;
+      ctx.beginPath(); ctx.moveTo(0,-.99); ctx.lineTo(-.14,-.79); ctx.lineTo(.14,-.79); ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function drawUnit(u, now, busy) {
     if (u.bornAt && now < u.bornAt) { return; }
     let alpha = 1, scale = 1;
@@ -806,6 +859,11 @@
       const live = !busy ? s.enemies.find(e => e.id === u.id) : null;
       const intent = live && !E.shouldInterrupt(live) ? live.intent.k : null;
       const body = flash ? C.alert : C.steel;
+      if (u.kind === 'boss') {
+        drawCore(x + cell / 2, y + cell / 2, cell * scale, live, unitHp(u, now), u.maxHp, flash);
+        ctx.restore();
+        return;
+      }
       if (u.kind === 'crawler') {
         const h = S * 0.42;
         ctx.fillStyle = 'rgba(20,22,26,0.16)';
@@ -893,7 +951,15 @@
         ctx.beginPath(); ctx.moveTo(x - o, y - o); ctx.lineTo(x - o + S * 0.3, y - o); ctx.lineTo(x - o, y - o + S * 0.3); ctx.closePath(); ctx.fill();
       }
       const hp = unitHp(u, now), max = Math.max(u.maxHp || 1, hp);
-      if (max > 1) {
+      if (max > 5) {
+        ctx.font = 'bold ' + Math.max(9, Math.round(cell * .23)) + 'px ' + C.mono;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = C.file;
+        ctx.fillRect(x - cell * .4, y + cell * .23, cell * .8, cell * .26);
+        ctx.fillStyle = C.ink;
+        ctx.fillText(String(hp), x, y + cell * .37, cell * .78);
+      } else if (max > 1) {
         const w = Math.max(4, cell * 0.08), gap = 2;
         const total = max * w + (max - 1) * gap;
         for (let i = 0; i < max; i++) {
@@ -903,7 +969,7 @@
         }
       }
       if (live && !busy) {
-        const glyph = { strike: '!', sweep: '!', beam: '!', blast: '!', diagonal: '!', hopmine: '!', blade: '!', rest: 'z', charge: '…' }[intent];
+        const glyph = live.stun > 0 ? 'Z' : { strike: '!', sweep: '!', beam: '!', blast: '!', diagonal: '!', hopmine: '!', blade: '!', rest: 'z', charge: '…' }[intent];
         if (glyph) {
           const bx = x + cell * 0.3, by = y - cell * 0.3, br = cell * 0.13;
           const hot = glyph === '!';
@@ -1039,6 +1105,10 @@
   /* ------------------------------------------------------------ 界面同步 */
   function pips(target, on, total, extra) {
     target.innerHTML = '';
+    if (total > 6) {
+      target.textContent = on + '/' + total;
+      total = 0;
+    }
     for (let i = 0; i < total; i++) {
       const sp = document.createElement('span');
       sp.className = 'pg-pip' + (i < on ? ' is-on' : '');
@@ -1090,7 +1160,8 @@
     const count = s.patches[key];
     switch (key) {
       case 'hull': return '生命上限 +' + count + '（现为 ' + s.player.maxHp + '）';
-      case 'slam': return '撞墙、撞敌或撞击重装时伤害 +' + count;
+      case 'slam': return '撞击伤害 +' + count + ' · 已用 ' + count + '/' + (2 + Math.floor((s.sector - 1) / 5)) + ' 次额度';
+      case 'surge': return '脉冲伤到 3 个敌人可再行动 · ' + (s.surgeCooldown ? '再移动 ' + s.surgeCooldown + ' 格' : '就绪');
       case 'capacitor': return '脉冲所需充能 −' + count + '（现需 ' + E.pulseCost(s) + ' 点）';
       case 'starter': return '每扇区首回合多走 ' + count + ' 步（最多加 10 步）';
       case 'shield': return '每扇区挡 1 次伤害 · ' + (s.player.shield ? '可用' : '已消耗');
@@ -1124,6 +1195,7 @@
   }
 
   const GLYPHS = {
+    boss: '<rect x="1" y="1" width="20" height="20" rx="2" fill="#383b40"/><path d="M11 3L19 11L11 19L3 11Z" fill="#9c4a3f" stroke="#fff"/><circle cx="11" cy="11" r="2" fill="#fff"/>',
     crawler: '<rect x="4" y="4" width="14" height="14" fill="#4a6b82"/><rect x="8" y="8" width="6" height="6" fill="#f5f2ed"/><rect x="10" y="10" width="2" height="2" fill="#4a6b82"/>',
     lancer: '<path d="M11 3 L19 18 L3 18 Z" fill="#4a6b82"/>',
     bomber: '<circle cx="11" cy="11" r="7.5" fill="#f5f2ed" stroke="#4a6b82" stroke-width="2.6"/><circle cx="11" cy="11" r="2.6" fill="#4a6b82"/>',
@@ -1171,7 +1243,7 @@
   let flashUntil = 0;
   function setHint(text, level) {
     const s = G.s;
-    const opening = s && s.phase === 'play' && s.sectorTurn === 0 && s.patches.starter > 0;
+    const opening = s && s.phase === 'play' && s.openingMoves > 0;
     el.hint.textContent = opening ? '首回合可再走 ' + (s.openingMoves + 1) + ' 步 · ' + text : text;
     el.hint.classList.toggle('is-alert', level === 'alert');
     el.hint.classList.toggle('is-good', level === 'good');
@@ -1201,8 +1273,9 @@
     if (s.sector !== 10 && s.sectorTurn > E.MAPS[s.mode].overtime) { setHint('拖太久了：超时增援不断出现且不计分，超过 ' + E.MAPS[s.mode].decay + ' 回合后信号衰减', 'alert'); return; }
     const threat = E.threatTiles(s).some(t => t.c === s.player.c && t.r === s.player.r);
     if (threat) { setHint('你脚下这一格下回合会挨打：移开，或者推开打你的那个', 'alert'); return; }
-    if (s.openingMoves > 0) { setHint('敌人等你走完才动；待机或脉冲可以提前交回合'); return; }
-    setHint(matchMedia('(pointer: coarse)').matches ? TOUCH_HINT : DEFAULT_HINT);
+    if (s.openingMoves > 0) { setHint('敌人等你走完才动，待机可提前结束连动'); return; }
+    if (s.log.length >= 490000) { setHint('已操作 ' + s.log.length + ' 步，超过 50 万步后仅能本地回放。', 'alert'); return; }
+    setHint(s.patches.diagonal ? '八向移动 · 可点击或滑向斜角，也可按 7 / 9 / 1 / 3 斜走' : matchMedia('(pointer: coarse)').matches ? TOUCH_HINT : DEFAULT_HINT);
   }
 
   /* ------------------------------------------------------------ 补丁三选一 */
@@ -1221,7 +1294,7 @@
       b.querySelector('.pg-patch-name').textContent = info.name;
       b.querySelector('.pg-patch-desc').textContent = info.desc;
       const have = s.patches[key];
-      b.querySelector('.pg-patch-stack').textContent = key === 'repair' ? '当前 ' + s.player.hp + ' / ' + s.player.maxHp : have ? '已装 ×' + have : '';
+      b.querySelector('.pg-patch-stack').textContent = key === 'slam' ? '已选 ' + have + ' / ' + E.slamLimit(s) + ' 次' : key === 'repair' ? '当前 ' + s.player.hp + ' / ' + s.player.maxHp : have ? '已装 ×' + have : '';
       b.addEventListener('click', () => pick(i));
       el.choiceList.appendChild(b);
     });
@@ -1264,9 +1337,14 @@
       if (gold) { d.lastChild.classList.add('is-gold'); }
       el.resultStats.appendChild(d);
     });
-    el.save.hidden = G.saved || s.score <= 0;
+    const tooLong = s.log.length > 500000;
+    el.save.hidden = G.saved || s.score <= 0 || tooLong;
+    // 片段不会随请求上传，未上榜的对局也能在新标签页观看。
+    $('pgWatch').href = 'purge.html?replay=local#' + new URLSearchParams({
+      rules: s.rules, mode: s.mode, seed: s.seed, actions: s.log
+    });
     el.saveBtn.disabled = false;
-    el.saveStatus.textContent = G.saved ? '成绩已保存。' : s.score <= 0 ? '没拿到分数，这局不上榜。' : '';
+    el.saveStatus.textContent = tooLong ? '超过 50 万步，不能提交榜单。可在这里回放本局。' : G.saved ? '成绩已保存。' : s.score <= 0 ? '没拿到分数，这局不上榜。' : '';
     if (!el.saveName.value) { el.saveName.value = store.get(KEYS.name) || ''; }
     el.result.hidden = false;
     if (G.active) { (el.save.hidden ? el.restart : el.saveName).focus({ preventScroll: true }); }
@@ -1277,15 +1355,15 @@
   async function saveScore(event) {
     event.preventDefault();
     const s = G.s;
-    if (G.saved || G.saving || s.phase !== 'over' || s.score <= 0) { return; }
+    if (G.saved || G.saving || s.phase !== 'over' || s.score <= 0 || s.log.length > 500000) { return; }
     const name = el.saveName.value.trim() || '匿名玩家';
     store.set(KEYS.name, name);
     const run = G.submissionId;
     G.saving = true;
     el.saveBtn.disabled = true;
-    el.saveStatus.textContent = '正在保存…';
+    el.saveStatus.textContent = s.log.length > 20000 ? '正在重放校验长局，请稍候…' : '正在保存…';
     try {
-      const response = await fetch(API + '?action=pg_score', {
+      const response = await fetch(API + '?action=pg_score&history=1', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
@@ -1296,7 +1374,7 @@
       });
       const data = await response.json();
       if (!response.ok || !data.ok) { throw new Error(data.error || '保存失败'); }
-      if (Array.isArray(data.data)) { G.scores = data.data; G.scoresFailed = false; renderBoard(); }
+      if (Array.isArray(data.data)) { G.scores = data.data; G.scoresFailed = false; $('pgVersion').value = E.RULES; renderBoard(); }
       if (run !== G.submissionId) { return; }
       G.saved = true;
       el.save.hidden = true;
@@ -1314,7 +1392,7 @@
   async function loadScores() {
     el.boardState.textContent = '正在读取记录…';
     try {
-      const response = await fetch(API + '?action=pg_scores', { credentials: 'same-origin', cache: 'no-store' });
+      const response = await fetch(API + '?action=pg_scores&history=1', { credentials: 'same-origin', cache: 'no-store' });
       const data = await response.json();
       if (!response.ok || !data.ok) { throw new Error(); }
       G.scores = Array.isArray(data.data) ? data.data : [];
@@ -1329,7 +1407,14 @@
   function renderBoard() {
     const tab = G.boardTab;
     const label = modeName(G.mode);
-    let rows = G.scores.filter(row => row.mode === G.mode);
+    const versions = $('pgVersion');
+    const available = new Set([E.RULES, ...G.scores.map(row => row.rules)]);
+    const selected = available.has(versions.value) ? versions.value : E.RULES;
+    versions.replaceChildren(...Array.from(available, v => new Option(v === E.RULES ? v : v + ' 历史', v)));
+    versions.value = selected;
+    let rows = G.scores.filter(row => row.mode === G.mode && row.rules === selected);
+    $('pgClassic').hidden = G.mode !== 'small' || selected !== E.RULES ||
+      !G.scores.some(row => row.id === '21e07faae4d0' && row.hasReplay);
     el.boardRule.textContent = label + (tab === 'latest' ? ' · 按保存时间倒序' : ' · 分数 → 扇区 → 回合数（越少越好）');
     if (tab === 'latest') { rows.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)); }
     else { rows.sort((a, b) => (b.score - a.score) || (b.sector - a.sector) || (a.turns - b.turns) || (a.timeMs - b.timeMs)); }
@@ -1348,18 +1433,184 @@
     rows.forEach((row, i) => {
       const li = document.createElement('li');
       li.className = 'pg-board-row' + (tab !== 'latest' && i === 0 ? ' is-first' : '');
-      li.innerHTML = '<span class="pg-board-rank"></span><span class="pg-board-name"></span><span class="pg-board-sector"></span><span class="pg-board-score"></span><span class="pg-board-mode"></span>';
+      li.innerHTML = '<span class="pg-board-rank"></span><span class="pg-board-name"></span><span class="pg-board-sector"></span><span class="pg-board-score"></span>';
       li.children[0].textContent = tab === 'latest' ? '·' : String(i + 1);
       li.children[1].textContent = row.name || '匿名玩家';
       li.children[2].textContent = '扇区 ' + (row.sector || 1);
       li.children[3].textContent = String(row.score || 0);
-      li.children[4].textContent = label;
+      const watch = document.createElement(row.hasReplay ? 'a' : 'span');
+      watch.className = 'pg-watch';
+      watch.textContent = row.hasReplay ? '回放' : '无回放';
+      if (row.hasReplay) {
+        watch.href = 'purge.html?replay=' + encodeURIComponent(row.id);
+        watch.target = '_blank';
+        watch.rel = 'noopener';
+        watch.setAttribute('aria-label', '查看' + li.children[1].textContent + '的回放（新标签页）');
+      }
+      li.appendChild(watch);
       if (row.createdAt) { li.title = '保存时间：' + new Date(row.createdAt * 1000).toLocaleString('zh-CN', { hour12: false }); }
       el.boardList.appendChild(li);
     });
   }
 
+  /* ------------------------------------------------------------ 只读回放 */
+  async function openReplay(id) {
+    html.classList.add('pg-replay');
+    document.title = '清障协议 · 对局回放';
+    document.querySelector('.term-brand').textContent = '清障协议 · 对局回放';
+    const message = $('pgReplayMessage');
+    message.hidden = false;
+    el.status.textContent = '对局回放';
+    el.canvas.removeAttribute('tabindex');
+    try {
+      const record = window.PurgeReplay;
+      if (record.rules !== E.RULES) {
+        message.textContent = '回放与当前游戏规则版本不一致，无法播放。';
+        return;
+      }
+      await startReplay(record, id !== 'local');
+    } catch (error) {
+      message.hidden = false;
+      message.textContent = error instanceof TypeError || error instanceof SyntaxError
+        ? '回放读取失败，请刷新重试。' : '操作记录不完整或与成绩不符，无法播放。';
+    }
+  }
+
+  async function startReplay(record, ranked) {
+    const { actions, seed, mode } = record;
+    if (!['small', 'large'].includes(mode) || !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff ||
+        typeof actions !== 'string' || !/^[urdlpw0123579]+$/.test(actions) || (ranked && actions.length > 500000)) { throw new Error(); }
+    const play = $('pgPlay'), prev = $('pgPrev'), next = $('pgNext'), seek = $('pgSeek'), speed = $('pgSpeed');
+    const labels = { '7':'↖ 左上', '9':'↗ 右上', '5':'↙ 左下', '3':'↘ 右下', u: '↑ 向上', r: '→ 向右', d: '↓ 向下', l: '← 向左', p: '脉冲', w: '待机' };
+    const steps = ['开局'];
+    const sectors = [0];
+    const snapshots = [];
+    const stride = Math.max(128, Math.ceil(actions.length / 1024));
+    let position = 0;
+    let playing = false, time = 0, due = 1000, last = null;
+
+    function advance(animate) {
+      const action = actions[position++];
+      G.s.log = ""; // 快照与动画只需要当前局面，操作串由播放器单独持有
+      const before = animate ? E.clone(G.s) : { enemies: G.s.enemies.slice(), spawns: G.s.spawns.slice() };
+      const result = E.act(G.s, action);
+      if (!result.ok) { throw new Error(); }
+      describeTurn(before, result.events);
+      if (animate) {
+        schedule(before, result.events, time);
+        due = Math.max(view.end + 320, time + (G.s.phase === 'choose' || !labels[action] ? 1800 : 1000));
+      }
+      return result.events;
+    }
+
+    // 预演时保存稀疏快照和战报。操作步数包含连动与选补丁，不能用回合数代替。
+    G.mode = mode;
+    G.s = E.create(seed, { mode });
+    sectorLog();
+    let sliceStart = performance.now();
+    for (let i = 0; i < actions.length; i++) {
+      if (i % 256 === 0 && performance.now() - sliceStart > 40) {
+        $('pgReplayMessage').textContent = '正在还原 ' + E.RULES + ' 对局 · ' + Math.floor(100 * i / actions.length) + '%';
+        await new Promise(resolve => setTimeout(resolve, 0));
+        sliceStart = performance.now();
+      }
+      if (i % stride === 0) { snapshots.push({ state: E.clone(G.s), logs: G.logs.slice() }); }
+      const patch = advance(false).find(e => e.t === 'patch');
+      if (patch) { sectors.push(i + 1); }
+      steps.push(patch ? '安装 · ' + E.PATCHES[patch.key].name : labels[actions[i]]);
+    }
+    const summary = E.summary(G.s);
+    if (!summary.over || (ranked && ['score', 'sector', 'turns', 'kills'].some(k => record[k] !== summary[k]))) {
+      throw new Error();
+    }
+
+    function refreshPlayer() {
+      const i = position;
+      const ended = i === actions.length;
+      play.textContent = ended ? '重播' : playing ? '暂停' : '播放';
+      prev.disabled = i === 0;
+      next.disabled = ended;
+      seek.value = i;
+      if (document.activeElement !== destination) { destination.value = G.s.sector; }
+      $('pgProgress').textContent = i + ' / ' + actions.length + ' 步';
+      $('pgReplayAction').textContent = steps[i] + (ended ? ' · 回放结束' : G.s.phase === 'choose' ? ' · 扇区清空' : '');
+      refreshAll();
+    }
+
+    function jump(index, autoplay = false) {
+      const checkpoint = Math.floor(Math.min(index, actions.length - 1) / stride);
+      const snap = snapshots[checkpoint];
+      G.s = E.clone(snap.state);
+      G.logs = snap.logs.slice();
+      position = checkpoint * stride;
+      while (position < index) { advance(false); }
+      playing = autoplay;
+      last = null;
+      view.fade = null;
+      syncView();
+      due = time + 1000;
+      refreshPlayer();
+      draw(time);
+      if (playing && !raf) { raf = requestAnimationFrame(tick); }
+    }
+
+    // 动画和操作共用回放时钟，暂停和切换标签页时不推进。
+    function tick(now) {
+      raf = 0;
+      if (!playing || document.hidden) { return; }
+      time += last === null ? 0 : Math.min(100, now - last) * Number(speed.value);
+      last = now;
+      if (view.end && !animating(time)) { syncView(); }
+      if (G.s.phase === 'over' && !animating(time)) { playing = false; }
+      if (playing && time >= due) { advance(true); refreshPlayer(); }
+      draw(time);
+      if (playing) { raf = requestAnimationFrame(tick); }
+    }
+
+    $('pgReplayTitle').textContent = record.name + ' · ' + E.RULES + ' · ' + modeName(mode) + ' · ' + summary.score + ' 分';
+    $('pgReplayMessage').hidden = true;
+    $('pgPlayer').hidden = false;
+    seek.max = actions.length;
+    const jumpForm = $('pgJump'), destination = $('pgDestination');
+    jumpForm.hidden = sectors.length < 2;
+    destination.max = sectors.length;
+    destination.title = '输入 1 到 ' + sectors.length + ' 之间的扇区编号';
+    destination.addEventListener('focus', () => {
+      if (playing && G.s.phase !== 'over') { play.click(); }
+      destination.select();
+    });
+    jumpForm.addEventListener('submit', event => {
+      event.preventDefault();
+      destination.blur();
+      jump(sectors[destination.valueAsNumber - 1]);
+    });
+    play.addEventListener('click', () => {
+      if (G.s.phase === 'over') { jump(0, true); return; }
+      playing = !playing;
+      last = null;
+      refreshPlayer();
+      if (playing && !raf) { raf = requestAnimationFrame(tick); }
+    });
+    prev.addEventListener('click', () => jump(position - 1));
+    next.addEventListener('click', () => jump(position + 1));
+    seek.addEventListener('input', () => jump(Number(seek.value)));
+    document.addEventListener('visibilitychange', () => {
+      last = null;
+      if (playing && !document.hidden && !raf) { raf = requestAnimationFrame(tick); }
+    });
+    window.addEventListener('resize', () => layout(time));
+    const requested = Number(new URLSearchParams(location.search).get('sector') || record.startSector);
+    if (Number.isInteger(requested) && sectors[requested - 1] !== undefined) { jump(sectors[requested - 1]); }
+    else { jump(0, true); }
+    layout(time);
+  }
+
+  // 回放不绑定游戏输入、续局存档、结算或提交事件。
+  const replayId = new URLSearchParams(location.search).get('replay');
+  if (window.PurgeReplay || replayId !== null) { openReplay(replayId); return; }
+
   /* ------------------------------------------------------------ 输入 */
+  const DIAGONAL_KEYS = { '7':'7', '9':'9', '1':'5', '3':'3' };
   const KEYMAP = {
     ArrowUp: 'u', ArrowRight: 'r', ArrowDown: 'd', ArrowLeft: 'l', w: 'u', d: 'r', s: 'd', a: 'l',
     ' ': 'p', e: 'p', q: 'p', z: 'w', x: 'w', '.': 'w'
@@ -1383,7 +1634,7 @@
       return;
     }
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-    const action = KEYMAP[key];
+    const action = KEYMAP[key] || (G.s.patches.diagonal && DIAGONAL_KEYS[key]);
     if (!action) { return; }
     if (event.target.closest && event.target.closest('button') && (key === ' ' || key === 'Enter')) { return; }
     event.preventDefault();
@@ -1399,6 +1650,9 @@
     return c >= 0 && r >= 0 && c < G.s.cols && r < G.s.rows ? { c, r, x, y } : null;
   }
   function dominant(dx, dy) {
+    if (G.s.patches.diagonal && Math.min(Math.abs(dx), Math.abs(dy)) >= .5 * Math.max(Math.abs(dx), Math.abs(dy))) {
+      return dy < 0 ? (dx < 0 ? '7' : '9') : (dx < 0 ? '5' : '3');
+    }
     // 浏览器可能将点击位置取整到 CSS 像素，两轴合计最多相差一个像素。
     if (Math.abs(Math.abs(dx) - Math.abs(dy)) <= 1) { return null; }
     if (Math.abs(dx) > Math.abs(dy)) { return dx > 0 ? 'r' : 'l'; }
@@ -1407,6 +1661,7 @@
   function dirTo(t) {
     const p = G.s.player;
     if (t.c === p.c && t.r === p.r) { return null; }
+    if (G.s.patches.diagonal) { return dominant(t.c - p.c, t.r - p.r); }
     return dominant(t.x - (p.c + 0.5) * cell, t.y - (p.r + 0.5) * cell);
   }
 
@@ -1470,6 +1725,7 @@
       t.setAttribute('aria-selected', String(on));
     });
   }
+  $('pgVersion').addEventListener('change', renderBoard);
   el.boardTabs.forEach(t => t.addEventListener('click', () => { G.boardTab = t.dataset.tab; syncTabs(); renderBoard(); }));
 
   let resizeTimer = 0;

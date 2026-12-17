@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import E from '../assets/js/game/purge/engine.js';
+import legacy from '../assets/js/game/purge/versions/p1.3/engine.js';
 import verifier from '../tools/verify_purge.js';
 
 for (const [mode, rows] of [['small', 7], ['large', 14]]) {
@@ -22,7 +23,7 @@ for (const [mode, rows] of [['small', 7], ['large', 14]]) {
   test(mode + '：任意出生点有无伤普通走法，且开局没有交叉射线', () => {
     // 模拟跨扇区：继承前一出口（含边角），实际选补丁以走过完整的生成流程。
     let charging = 0;
-    for (let seed = 0; seed < 512; seed++) {
+    for (let seed = 0; seed < 2048; seed++) {
       const s = E.create(seed, {mode});
       s.player.c = seed % s.cols;
       s.player.r = Math.floor(seed / s.cols) % rows;
@@ -242,11 +243,11 @@ const fullRunLogs = {
   "large": "uuururulruuuuuuuuurdududududududududududududududududududududdlpddd1uudrddldrdldllrrrddlurdlurdlurdlurdlurdlurdlurdlurdlurdlulddddl1urlluuuruuulprrd0wuuuurdrudlupdllrdrururuuuududduudwududududududududududududddddl0wrlduldpudluddll1dddulrpuuuurrpddddddrrd1ddudllullulluuluwurpuddwlrddd0ulwwpwuuurrpurpruuuurlrlrlrlrlrlrlrlrlrlrlrlrlrlrlrlrlrlrlrlldduudll2wwdlpddprrwruwudppdrd0wrlruplrwpddlwldduul0rlruldrllllrrpdwulduururrruuuurrrlrldudududududududududududududwdulldlpd0"
 };
 for (const [mode, log] of Object.entries(fullRunLogs)) {
-  test(mode + '：真实操作越过 10 层，包含三种补丁，客户端与验证器的录像一致', () => {
-    const s = E.create(0,{mode});
+  test(mode + '：p1.3 历史记录真实操作越过 10 层，包含三种补丁，客户端与验证器的录像一致', () => {
+    const s = legacy.create(0,{mode});
     const seen=new Set(), used=new Set();
     for (const a of log) {
-      const {ok,events} = E.act(s,a);
+      const {ok,events} = legacy.act(s,a);
       assert.ok(ok);
       for (const e of s.enemies) seen.add(e.type);
       for (const e of events) if(e.t==='patch') used.add(e.key);
@@ -254,7 +255,111 @@ for (const [mode, log] of Object.entries(fullRunLogs)) {
     assert.equal(s.sector,12);
     for (const key of ['diagonal','hopmine','blade']) assert.ok(seen.has(key));
     for (const key of ['starter','exitHeal','widepulse']) assert.ok(used.has(key));
-    assert.deepEqual(E.replay(0,log,{mode}),s);
-    assert.deepEqual(verifier.verify({rules:E.RULES, seed:0, mode, actions:log}),{ok:true,...E.summary(s)});
+    assert.deepEqual(legacy.replay(0,log,{mode}),s);
+    assert.deepEqual(verifier.verify({rules:legacy.RULES, seed:0, mode, actions:log}),{ok:true,...legacy.summary(s)});
   });
 }
+
+// 用小场景锁定 p1.4 的回合边界、占格和补丁额度。
+test('矩阵核心四格共用血量，固定六格预警，单次攻击不重复命中', () => {
+  const s = arena('large',[2,7],16);
+  const core = add(s,'boss',2,3,12);
+  for (const x of [2,3]) for (const y of [3,4]) assert.equal(E.enemyAt(s,x,y),core);
+  E.act(s,'w');
+  assert.equal(core.intent.k,'boss');
+  assert.deepEqual(points(s,core),['2,5','2,6','2,7','3,5','3,6','3,7']);
+  assert.equal(E.act(s,'w').events.find(e=>e.t==='hurt').n,2);
+  Object.assign(s.player,{c:3,r:5});
+  s.patches.shock = s.patches.stun = 1;
+  const pulse = E.act(s,'p').events;
+  assert.equal(core.hp,10);
+  assert.deepEqual([core.c,core.r],[2,3]);
+  assert.ok(!pulse.some(e=>e.t==='boss'));
+  const attacker = add(s,'lancer',2,1,1,{k:'beam',dir:2,tiles:[[2,3],[2,4]]});
+  E.act(s,'w');
+  assert.equal(core.hp,9);
+  assert.ok(attacker.hp);
+});
+
+test('首领从 16 层起出现，不重叠、不占坑墙，每层最多一只', () => {
+  for (const mode of ['small','large']) {
+    let count = 0;
+    for (let i=0; i<256; i++) {
+      const s=E.create(i,{mode});
+      s.sector=i<64?14:15;
+      s.phase='choose'; s.offer=['hull']; E.act(s,'0');
+      const bosses=s.enemies.filter(e=>e.type==='boss');
+      assert.ok(bosses.length <= (i<64 ? 0 : 1));
+      if (!bosses.length) continue;
+      count++;
+      const b=bosses[0];
+      for (const c of [b.c,b.c+1]) for (const r of [b.r,b.r+1]) {
+        assert.equal(E.tile(s,c,r),E.FLOOR);
+        assert.ok(!s.enemies.some(e=>e!==b && e.c===c && e.r===r));
+      }
+    }
+    assert.ok(count>0 && count<50);
+  }
+});
+
+test('重击初始两次额度，通关每五层再积攒一次', () => {
+  for (const [sector,limit] of [[1,2],[4,2],[5,3],[10,4],[5000,1002]]) {
+    for (const used of [limit,limit-1]) {
+      const s=arena('small',[3,3],sector);
+      for (const k in s.patches) s.patches[k]=E.PATCHES[k].max;
+      s.patches.slam=used;
+      s.exit={c:3,r:2};
+      E.act(s,'u');
+      assert.equal(s.offer.includes('slam'),used<limit);
+    }
+  }
+});
+
+test('斜向推击需要补丁，打断延长一回合，双格脉冲不跨越坑墙', () => {
+  const s=arena('small');
+  const e=add(s,'crawler',4,2,6);
+  assert.ok(!E.act(s,'9').ok);
+  s.patches.diagonal=s.patches.interrupt=1;
+  assert.ok(E.act(s,'9').ok);
+  assert.deepEqual([e.c,e.r,e.stun],[5,1,1]);
+  E.act(s,'w');
+  assert.deepEqual([e.c,e.r,e.stun],[5,1,0]);
+  E.act(s,'9');
+  assert.deepEqual([s.player.c,s.player.r],[4,2]);
+  const p=arena('small');
+  p.patches.force=1;
+  const a=add(p,'crawler',3,2,8),b=add(p,'crawler',4,3,8),c=add(p,'crawler',2,3,8);
+  p.tiles[3]=E.WALL;
+  p.tiles[3*p.cols+1]=E.PIT;
+  E.act(p,'p');
+  assert.deepEqual([a.r,a.hp,b.c,c.hp],[1,6,6,0]);
+});
+
+test('三相超频数不同受伤目标，额外行动期间敌人不动，实走五格解除冷却', () => {
+  const s=arena('large',[3,5]);
+  s.patches.shock=s.patches.surge=1;
+  for(const x of [2,3,4]) add(s,'crawler',x,4,1);
+  const {events}=E.act(s,'p');
+  assert.ok(events.some(e=>e.t==='surge'));
+  assert.ok(!events.some(e=>e.t==='step'));
+  assert.equal(s.turn,0);
+  E.act(s,'w');
+  assert.equal(s.surgeCooldown,5);
+  for(const a of 'drlrl') E.act(s,a);
+  assert.equal(s.surgeCooldown,0);
+  const t=arena('small');
+  t.patches.shock=t.patches.surge=1;
+  add(t,'brute',3,2,6); add(t,'brute',2,3,6);
+  assert.ok(!E.act(t,'p').events.some(e=>e.t==='surge'));
+});
+
+test('分流装甲对同回合第二点伤害仅抵消一次，护盾吸收不计入', () => {
+  for (const [types,shield,loss] of [[['strike'],0,1],[['boss'],0,1],[['strike','strike','strike'],0,2],[['strike','strike'],1,1]]) {
+    const s=arena('small');
+    s.patches.armor=1; s.player.shield=shield;
+    types.forEach((k,i)=>add(s,'crawler',i,0,2,{k,tiles:[[3,3]]}));
+    E.act(s,'w');
+    assert.equal(s.player.hp,8-loss);
+    assert.equal(s.turnDamage,0);
+  }
+});

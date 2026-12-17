@@ -1,13 +1,18 @@
 "use strict";
 // 清障协议成绩校验：给后台用。按 mode + seed + actions 重放整局，输出权威结果。
 // 用法：echo '{"seed":123,"mode":"small","actions":"rrdp..."}' | node tools/verify_purge.js
-// 输出：{"ok":true,"rules":"p1.3","score":...,"sector":...,"kills":...,"turns":...,"over":true}
+// 输出：{"ok":true,"rules":"p1.4","score":...,"sector":...,"kills":...,"turns":...,"over":true}
 //       或 {"ok":false,"error":"..."}。后台拿输出和客户端提交的数字逐项比对即可。
 const path = require("node:path");
-const E = require(path.join(__dirname, "../assets/js/game/purge/engine.js"));
+const current = require(path.join(__dirname, "../assets/js/game/purge/engine.js"));
 
 function verify(input) {
-  if (!input || typeof input.actions !== "string" || !/^[urdlpw012]{0,20000}$/.test(input.actions)) return { ok: false, error: "actions 格式不对" };
+  if (!input || typeof input.actions !== "string" || !/^[urdlpw0123579]{0,500000}$/.test(input.actions)) return { ok: false, error: "actions 格式不对" };
+  let E = current;
+  if (input.rules && input.rules !== current.RULES && /^p\d+\.\d+$/.test(input.rules)) {
+    try { E = require(path.join(__dirname, "../assets/js/game/purge/versions", input.rules, "engine.js")); }
+    catch { return {ok:false,error:"找不到对应规则的回放引擎"}; }
+  }
   if (input.rules && input.rules !== E.RULES) return { ok: false, error: "规则版本不符：" + input.rules };
   const mode = input.mode;
   if (mode !== "small" && mode !== "large") return { ok: false, error: "未知的地图模式" };

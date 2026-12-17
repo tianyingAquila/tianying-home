@@ -27,9 +27,8 @@ for (const file of engineFiles) {
 console.log("Release validated: " + version);
 if (!fs.existsSync(path.join(root, 'chaos-cards.html'))) throw new Error('Chaos Cards page missing');
 {
-  const purgeHtml = fs.readFileSync(path.join(root, 'purge.html'), 'utf8');
   const games = fs.readFileSync(path.join(root, 'games.html'), 'utf8');
-  if (!/game\/purge\/engine\.js\?v=\d+/.test(purgeHtml) || !/game\/purge\/ui\.js\?v=\d+/.test(purgeHtml)) throw new Error('Purge page scripts missing');
+  require('./freeze_purge.js').check();
   if (!games.includes('data-src="purge.html?gameos=1"')) throw new Error('Purge cartridge missing from GAME OS');
   console.log('Purge Protocol page validated: rules ' + require(path.join(root, 'assets/js/game/purge/engine.js')).RULES);
 }

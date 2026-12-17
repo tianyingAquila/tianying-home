@@ -6,6 +6,7 @@
 
    操作串：每次行动一个字符（首回合可连续走多步）
      u r d l  向上/右/下/左移动；撞到敌人就是推击
+     7 9 5 3  左上 / 右上 / 左下 / 右下
      p        脉冲（基础八格；广域补丁扩至十二格）
      w        待机
      0 1 2    扇区清空后三选一补丁
@@ -17,7 +18,7 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  var RULES = "p1.3";
+  var RULES = "p1.4";
   var COLS = 7;
   var MAPS = {
     small: { name: "小地图", rows: 7, overtime: 42, decay: 72 },
@@ -25,15 +26,17 @@
   };
   var FLOOR = 0, WALL = 1, PIT = 2;
   var DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
-  var DIR_KEYS = "urdl";
+  var DIR_KEYS = "urdl7953";
+  var MOVES = DIRS.concat([[-1,-1], [1,-1], [-1,1], [1,1]]);
   var RING = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
 
   var DIAGONALS = RING.filter(function (o) { return o[0] !== 0 && o[1] !== 0; });
   var DOUBLE_CROSS = DIRS.map(function (o) { return [o[0] * 2, o[1] * 2]; });
   var DIAMOND = RING.concat(DOUBLE_CROSS);
-  var ATTACK_DAMAGE = { strike: 1, beam: 1, sweep: 1, diagonal: 2, hopmine: 1, blade: 1 };
+  var ATTACK_DAMAGE = { strike: 1, beam: 1, sweep: 1, diagonal: 2, hopmine: 1, blade: 1, boss: 2 };
 
   var ENEMIES = {
+    boss: { name: "矩阵核心", en: "BOSS", hp: 12, note: "固定占 2×2 格，每回合锁定一侧 2×3 格，各打 2 点。推不动，可重击、眩晕" },
     crawler: { name: "爬虫", en: "CRAWLER", hp: 1, note: "追着你走，贴身后锁定你脚下这一格" },
     lancer: { name: "射线", en: "LANCER", hp: 1, note: "同一行列且无墙阻隔时发射贯穿射线，之后充能一回合" },
     bomber: { name: "炸弹", en: "BOMBER", hp: 1, note: "靠近后引爆周围 3×3；被打爆也会立刻炸开" },
@@ -46,16 +49,22 @@
   var PATCHES = {
     hull: { name: "加固外壳", desc: "生命上限 +1，并回复 1 点", max: 99 },
     repair: { name: "应急修复", desc: "立即回满生命", max: 99 },
-    slam: { name: "重击模块", desc: "推击撞墙、撞敌时伤害 +1", max: 2 },
+    slam: { name: "重击模块", desc: "撞击伤害 +1。初始可选 2 次，每过 5 层增加 1 次额度", max: Infinity },
     capacitor: { name: "脉冲电容", desc: "脉冲所需充能 -1", max: 2 },
     shock: { name: "震荡线圈", desc: "脉冲先对周围敌人造成 1 伤害再推开", max: 1 },
     shield: { name: "相位护盾", desc: "每个扇区开始时获得一层护盾，挡下一次伤害", max: 1 },
     recycle: { name: "回收协议", desc: "借刀击杀（敌人误伤、连锁爆炸）额外 +1 充能", max: 1 },
     widepulse: { name: "广域脉冲", desc: "脉冲覆盖身边八格，加正上、下、左、右各第二格（共 12 格）", max: 1 },
     exitHeal: { name: "出口修复", desc: "走进出口时回复 2 点生命，而不是 1 点", max: 1 },
+    stun: { name: "失谐脉冲", desc: "脉冲使范围内的敌人眩晕 1 回合，能打断重装、首领和已引信的炸弹", max: 1 },
+    force: { name: "矢量增压", desc: "脉冲多推 1 格，撞墙伤害 +1，途中遇到尖刺坑立即坠落", max: 1 },
+    interrupt: { name: "延迟中断", desc: "推开敌人时，打断时间再延长 1 回合", max: 1 },
+    diagonal: { name: "斜向通路", desc: "可斜向移动和推击。点击或滑向斜角，键盘用数字 7、9、1、3", max: 1 },
+    surge: { name: "三相超频", desc: "一次脉冲伤到至少 3 个敌人，立即再行动一次。移动 5 格后冷却完成", max: 1 },
+    armor: { name: "分流装甲", desc: "同回合累计受到至少 2 点伤害时少掉 1 点生命，每回合一次", max: 1 },
     starter: { name: "启动电容", desc: "每层首回合多行动 1 步，走完后敌人才动（可叠 10 层；待机可提前结束）", max: 10 }
   };
-  var PATCH_ORDER = ["hull", "repair", "slam", "capacitor", "shock", "shield", "recycle", "widepulse", "exitHeal", "starter"];
+  var PATCH_ORDER = ["hull", "repair", "slam", "capacitor", "shock", "shield", "recycle", "widepulse", "exitHeal", "starter", "stun", "force", "interrupt", "diagonal", "surge", "armor"];
 
   /* ------------------------------------------------------------ 随机数 */
 
@@ -74,7 +83,11 @@
   function idx(c, r) { return r * COLS + c; }
   function tile(s, c, r) { return inside(s, c, r) ? s.tiles[idx(c, r)] : WALL; }
   function enemyAt(s, c, r) {
-    for (var i = 0; i < s.enemies.length; i++) { var e = s.enemies[i]; if (e.c === c && e.r === r && e.hp > 0) { return e; } }
+    for (var i = 0; i < s.enemies.length; i++) {
+      var e = s.enemies[i];
+      if (e.hp <= 0) { continue; }
+      if (e.type === "boss" ? c >= e.c && c <= e.c + 1 && r >= e.r && r <= e.r + 1 : e.c === c && e.r === r) { return e; }
+    }
     return null;
   }
   function playerAt(s, c, r) { return s.player.c === c && s.player.r === r; }
@@ -86,7 +99,12 @@
   function exitRecovery(s) { return 1 + s.patches.exitHeal; }
   function pulseCost(s) { return Math.max(1, 3 - s.patches.capacitor); }
   function slamDamage(s) { return 1 + s.patches.slam; }
-  function clone(s) { return JSON.parse(JSON.stringify(s)); }
+  function clone(s) {
+    // 历史串不可变，避免每次预判、开局探测都重新编码整局历史。
+    var copy = JSON.parse(JSON.stringify(Object.assign({}, s, { log: "" })));
+    copy.log = s.log;
+    return copy;
+  }
 
   /* 地形距离场：只看墙和断层，不看单位，用来给敌人找路 */
   function distanceField(s, tc, tr) {
@@ -137,12 +155,12 @@
   }
 
   // 新坏块占原有名额。首发有一只当层主题怪，不靠随机池碰运气。
-  var ENEMY_UNLOCK = { crawler: 1, lancer: 2, bomber: 3, brute: 4, diagonal: 5, hopmine: 7, blade: 9 };
+  var ENEMY_UNLOCK = { crawler: 1, lancer: 2, bomber: 3, brute: 4, diagonal: 5, hopmine: 7, blade: 9, boss: 16 };
   var INTRO = { 1: "crawler", 2: "lancer", 3: "bomber", 4: "brute", 5: "diagonal", 7: "hopmine", 9: "blade" };
 
   function pickEnemyType(s, exclude) {
     var pool = Object.keys(ENEMY_UNLOCK).filter(function (key) {
-      return s.sector >= ENEMY_UNLOCK[key] && (!exclude || !exclude.includes(key));
+      return key !== "boss" && s.sector >= ENEMY_UNLOCK[key] && (!exclude || !exclude.includes(key));
     }).map(function (key) {
       return [key, key === "crawler" ? 5 : key === "lancer" ? 3 : 2];
     });
@@ -174,6 +192,40 @@
     return cells[randInt(s, cells.length)];
   }
 
+  // 从核心的外边缘起算。只有完整的两列、三排且无墙的方向才会亮起。
+  function bossLines(s, e) {
+    var lines = [];
+    DIRS.forEach(function (v, dir) {
+      var tiles = [];
+      for (var depth = 1; depth <= 3; depth++) {
+        for (var i = 0; i < 2; i++) {
+          var c = e.c + (v[0] ? (v[0] > 0 ? 1 : 0) + v[0] * depth : i);
+          var r = e.r + (v[1] ? (v[1] > 0 ? 1 : 0) + v[1] * depth : i);
+          if (tile(s, c, r) === WALL) { return; }
+          tiles.push([c, r]);
+        }
+      }
+      lines.push({ k: "boss", dir: dir, tiles: tiles });
+    });
+    return lines;
+  }
+
+  function placeBoss(s) {
+    var options = [];
+    for (var r = 0; r < s.rows - 1; r++) {
+      for (var c = 0; c < COLS - 1; c++) {
+        if (![[c,r],[c+1,r],[c,r+1],[c+1,r+1]].every(function (t) {
+          return walkable(s,t[0],t[1]) && manhattan(t[0],t[1],s.player.c,s.player.r) >= 3;
+        })) { continue; }
+        var spot = {c:c, r:r};
+        if (bossLines(s, spot).length) { options.push(spot); }
+      }
+    }
+    if (!options.length) { return; }
+    var pos = options[randInt(s, options.length)];
+    s.enemies.push(makeEnemy(s, "boss", pos.c, pos.r, true));
+  }
+
   var DECAY_EVERY = 5;
 
   // 开局必须能靠一次普通移动无伤脱身。实际结算可覆盖射线引爆炸弹等连锁；
@@ -195,6 +247,7 @@
     s.enemies = [];
     s.spawns = [];
     s.sectorTurn = 0;
+    s.turnDamage = 0;
     s.openingMoves = Math.min(PATCHES.starter.max, s.patches.starter);
     buildTerrain(s);
     var initial = Math.min(7, 2 + Math.floor(s.sector * 0.6));
@@ -205,7 +258,8 @@
       s.sector === 8 ? [randInt(s, 2) ? "diagonal" : "hopmine"] :
       s.sector === 6 ? ["diagonal", "crawler"] : intro ? [intro] : [];
     var newTypes = ["diagonal", "hopmine", "blade"];
-    for (var i = 0; i < initial; i++) {
+    if (s.sector >= ENEMY_UNLOCK.boss && nextRand(s) < 0.10) { placeBoss(s); }
+    for (var i = s.enemies.length; i < initial; i++) {
       var spot = freeSpot(s, 3) || freeSpot(s, 2);
       if (!spot) { break; }
       var type = startMix[i] || (s.sector === 5 || s.sector === 6 ? "crawler" :
@@ -237,7 +291,9 @@
       rules: RULES, seed: seed >>> 0, rng: seed >>> 0, mode: mode, cols: COLS, rows: MAPS[mode].rows,
       sector: 1, tiles: [], enemies: [], spawns: [], exit: null, nextId: 1,
       player: { c: 3, r: MAPS[mode].rows - 2, hp: 3, maxHp: 3, charge: 3, shield: 0 },
-      patches: { hull: 0, repair: 0, slam: 0, capacitor: 0, shock: 0, shield: 0, recycle: 0, widepulse: 0, exitHeal: 0, starter: 0 },
+      patches: { hull: 0, repair: 0, slam: 0, capacitor: 0, shock: 0, shield: 0, recycle: 0, widepulse: 0, exitHeal: 0, starter: 0,
+        stun: 0, force: 0, interrupt: 0, diagonal: 0, surge: 0, armor: 0 },
+      surgeCooldown: 0, turnDamage: 0,
       phase: "play", offer: [], turn: 0, sectorTurn: 0, openingMoves: 0, quota: 0, spawnTimer: 0,
       score: 0, kills: 0, chainKills: 0, crushes: 0, log: ""
     };
@@ -318,6 +374,14 @@
   function plan(s, e, dist, reserved) {
     var p = s.player;
     e.displaced = false;
+    if (e.stun > 0) { e.intent = { k: "stun" }; return; }
+    if (e.type === "boss") {
+      var lines = bossLines(s, e);
+      e.intent = lines.find(function (line) {
+        return line.tiles.some(function (t) { return playerAt(s,t[0],t[1]); });
+      }) || lines[randInt(s, lines.length)] || {k:"idle"};
+      return;
+    }
     var adj = manhattan(e.c, e.r, p.c, p.r) === 1;
     var to, via = null;
     if (e.type === "diagonal" || e.type === "hopmine" || e.type === "blade") {
@@ -384,7 +448,7 @@
     s.enemies.forEach(function (e) { plan(s, e, dist, reserved); });
   }
 
-  function shouldInterrupt(e) { return e.displaced && !(e.type === "bomber" && e.intent.k === "blast"); }
+  function shouldInterrupt(e) { return e.stun > 0 || (e.displaced && !(e.type === "bomber" && e.intent.k === "blast")); }
 
   /* 下一次敌方行动会打到的格子，界面用来铺危险底色 */
 
@@ -403,7 +467,15 @@
 
   function hurtPlayer(s, amount, ev, cause) {
     var p = s.player;
-    if (p.shield > 0) { p.shield--; ev.push({ t: "shield", c: p.c, r: p.r }); return; }
+    if (cause !== "decay" && p.shield > 0) { p.shield--; ev.push({ t: "shield", c: p.c, r: p.r }); return; }
+    // 第二点伤害抵消一次。连动中的自爆和敌方阶段属于同一回合。
+    var previous = s.turnDamage;
+    s.turnDamage += amount;
+    if (s.patches.armor && previous < 2 && s.turnDamage >= 2) {
+      amount--;
+      ev.push({ t:"absorb", c:p.c, r:p.r });
+    }
+    if (amount === 0) { return; }
     p.hp = Math.max(0, p.hp - amount);
     ev.push({ t: "hurt", c: p.c, r: p.r, n: amount, cause: cause });
   }
@@ -433,39 +505,50 @@
 
   function explode(s, c, r, srcId, ev) {
     ev.push({ t: "blast", c: c, r: r, id: srcId });
+    var struck = new Set();
     RING.forEach(function (o) {
       var x = c + o[0], y = r + o[1];
       if (!inside(s, x, y)) { return; }
       if (playerAt(s, x, y)) { hurtPlayer(s, 1, ev, "blast"); }
       var other = enemyAt(s, x, y);
-      if (other) { hurtEnemy(s, other, 1, "chain", ev); }
+      if (other && !struck.has(other.id)) { struck.add(other.id); hurtEnemy(s, other, 1, "chain", ev); }
     });
   }
 
   function cleanup(s) { s.enemies = s.enemies.filter(function (e) { return e.hp > 0; }); }
 
   /* 推击：dc/dr 可以是斜向（脉冲） */
-  function push(s, e, dc, dr, ev) {
-    var tc = e.c + dc, tr = e.r + dr;
-    if (e.type === "brute") { ev.push({ t: "slam", id: e.id, c: e.c, r: e.r, dc: dc, dr: dr }); hurtEnemy(s, e, slamDamage(s), "player", ev); return; }
-    var tt = tile(s, tc, tr);
-    if (tt === WALL) { ev.push({ t: "slam", id: e.id, c: e.c, r: e.r, dc: dc, dr: dr }); hurtEnemy(s, e, slamDamage(s), "player", ev); return; }
-    var other = enemyAt(s, tc, tr);
-    if (other || playerAt(s, tc, tr)) {
-      ev.push({ t: "slam", id: e.id, c: e.c, r: e.r, dc: dc, dr: dr });
-      hurtEnemy(s, e, slamDamage(s), "player", ev);
-      if (other) { hurtEnemy(s, other, slamDamage(s), "player", ev); }
-      return;
+  function push(s, e, dc, dr, ev, extra = 0) {
+    var movement;
+    for (var step = 0; step <= extra; step++) {
+      var tc = e.c + dc, tr = e.r + dr;
+      var tt = tile(s, tc, tr);
+      var fixed = e.type === "brute" || e.type === "boss";
+      var other = fixed ? null : enemyAt(s, tc, tr);
+      if (fixed || tt === WALL || other || playerAt(s, tc, tr)) {
+        ev.push({ t: "slam", id: e.id, c: e.c, r: e.r, dc: dc, dr: dr });
+        hurtEnemy(s, e, slamDamage(s) + (!fixed && tt === WALL ? extra : 0), "player", ev);
+        if (other) { hurtEnemy(s, other, slamDamage(s), "player", ev); }
+        break;
+      }
+      if (!movement) {
+        movement = { t:"move", id:e.id, c:e.c, r:e.r, push:true };
+        ev.push(movement);
+      }
+      movement.tc = e.c = tc;
+      movement.tr = e.r = tr;
+      e.displaced = true;
+      if (step === 0 && s.patches.interrupt && !(e.type === "bomber" && e.intent.k === "blast")) {
+        e.stun = Math.max(e.stun || 0, 2);
+      }
+      if (tt === PIT) { killEnemy(s, e, "player", ev, "fall"); break; }
     }
-    ev.push({ t: "move", id: e.id, c: e.c, r: e.r, tc: tc, tr: tr, push: true });
-    e.c = tc; e.r = tr;
-    e.displaced = true;
-    if (tt === PIT) { killEnemy(s, e, "player", ev, "fall"); }
   }
 
   /* ------------------------------------------------------------ 回合 */
 
   function parse(action) {
+    if (typeof action !== "string" || action.length !== 1) { return null; }
     var i = DIR_KEYS.indexOf(action);
     if (i >= 0) { return { k: "dir", d: i }; }
     if (action === "p") { return { k: "pulse" }; }
@@ -482,15 +565,18 @@
     if (a.k === "pick") { return false; }
     if (a.k === "pulse") { return s.player.charge >= pulseCost(s); }
     if (a.k === "dir") {
-      var tc = s.player.c + DIRS[a.d][0], tr = s.player.r + DIRS[a.d][1];
+      if (a.d >= 4 && !s.patches.diagonal) { return false; }
+      var tc = s.player.c + MOVES[a.d][0], tr = s.player.r + MOVES[a.d][1];
       if (enemyAt(s, tc, tr)) { return true; }
       return tile(s, tc, tr) === FLOOR;
     }
     return true;
   }
 
+  function slamLimit(s) { return 2 + Math.floor(s.sector / 5); }
+
   function offerPatches(s) {
-    var pool = PATCH_ORDER.filter(function (k) { return s.patches[k] < PATCHES[k].max && !(k === "repair" && s.player.hp >= s.player.maxHp); });
+    var pool = PATCH_ORDER.filter(function (k) { return s.patches[k] < (k === "slam" ? slamLimit(s) : PATCHES[k].max) && !(k === "repair" && s.player.hp >= s.player.maxHp); });
     var out = [];
     while (out.length < 3 && pool.length) { out.push(pool.splice(randInt(s, pool.length), 1)[0]); }
     return out;
@@ -543,7 +629,8 @@
       var it = e.intent;
       /* 被推开的敌人原定动作作废；炸弹例外，它在新位置照样引爆 */
       if (shouldInterrupt(e)) {
-        if (it.k !== "idle" && it.k !== "move" && it.k !== "rest" && it.k !== "charge") { ev.push({ t: "cancel", id: e.id, c: e.c, r: e.r }); }
+        if (e.stun > 0) { e.stun--; }
+        if (it.k !== "stun" && it.k !== "idle" && it.k !== "move" && it.k !== "rest" && it.k !== "charge") { ev.push({ t: "cancel", id: e.id, c: e.c, r: e.r }); }
         if (it.k === "rest" || it.k === "charge") { e.rest = 0; }
         continue;
       }
@@ -563,10 +650,11 @@
       } else if (ATTACK_DAMAGE[it.k]) {
         var damage = ATTACK_DAMAGE[it.k];
         ev.push({ t: it.k, id: e.id, c: e.c, r: e.r, tiles: it.tiles, dir: it.dir });
+        var struck = new Set();
         it.tiles.forEach(function (t) {
           if (playerAt(s, t[0], t[1])) { hurtPlayer(s, damage, ev, e.type); }
           var o = enemyAt(s, t[0], t[1]);
-          if (o && o !== e) { hurtEnemy(s, o, damage, "chain", ev); }
+          if (o && o !== e && !struck.has(o.id)) { struck.add(o.id); hurtEnemy(s, o, damage, "chain", ev); }
         });
         if (e.type === "diagonal" && e.hp > 0) { blink(s, e, ev); e.rest = 1; }
         if (e.type === "lancer") { e.rest = 1; }
@@ -647,12 +735,12 @@
       s.sectorTurn++;
     }
     if (a.k === "dir") {
-      var dc = DIRS[a.d][0], dr = DIRS[a.d][1];
+      var dc = MOVES[a.d][0], dr = MOVES[a.d][1];
       var target = enemyAt(s, p.c + dc, p.r + dr);
       if (target) {
         /* 推击：先打 1 点，活下来就被推后一格（重装推不动，直接吃撞击伤害） */
         ev.push({ t: "bump", c: p.c, r: p.r, dc: dc, dr: dr });
-        if (target.type === "brute") { push(s, target, dc, dr, ev); }
+        if (target.type === "brute" || target.type === "boss") { push(s, target, dc, dr, ev); }
         else {
           hurtEnemy(s, target, 1, "player", ev);
           if (target.hp > 0) { push(s, target, dc, dr, ev); }
@@ -660,6 +748,7 @@
       } else {
         ev.push({ t: "move", id: 0, c: p.c, r: p.r, tc: p.c + dc, tr: p.r + dr });
         p.c += dc; p.r += dr;
+        if (s.surgeCooldown > 0) { s.surgeCooldown--; }
         if (s.exit && s.exit.c === p.c && s.exit.r === p.r) {
           if (bonusMove) { s.openingMoves = 0; s.turn++; s.sectorTurn++; }
           clearSector(s, ev);
@@ -670,14 +759,32 @@
       p.charge = 0;
       ev.push({ t: "pulse", c: p.c, r: p.r, wide: !!s.patches.widepulse });
       // 先锁定每个目标，近处的敌人被推到第二格也不会在同一发脉冲中再吃一遍。
+      var pulsed = new Set();
       pulseOffsets(s).map(function (o) {
         return { e: enemyAt(s, p.c + o[0], p.r + o[1]), o: o };
       }).forEach(function (target) {
         var e = target.e, o = target.o;
-        if (!e || e.hp <= 0) { return; }
+        if (!e || e.hp <= 0 || pulsed.has(e.id)) { return; }
+        pulsed.add(e.id);
         if (s.patches.shock) { hurtEnemy(s, e, 1, "player", ev); }
-        if (e.hp > 0) { push(s, e, Math.sign(o[0]), Math.sign(o[1]), ev); }
+        if (e.hp > 0) { push(s, e, Math.sign(o[0]), Math.sign(o[1]), ev, s.patches.force); }
+        if (e.hp > 0 && s.patches.stun) {
+          // 先结算原有的位移打断，再额外晕一拍；未被推走的敌人也会停手。
+          var stopped = shouldInterrupt(e) ? Math.max(1, e.stun || 0) : 0;
+          e.stun = stopped + 1;
+          ev.push({t:"stun", id:e.id, c:e.c, r:e.r});
+        }
       });
+      if (s.patches.surge && !s.surgeCooldown && p.hp > 0) {
+        var damaged = new Set(ev.filter(function (v) { return v.t === "hit" || v.t === "fall"; }).map(function (v) { return v.id; }));
+        if (damaged.size >= 3) {
+          s.surgeCooldown = 5;
+          s.turn--; s.sectorTurn--;
+          ev.push({ t:"surge", c:p.c, r:p.r });
+          cleanup(s);
+          return { ok:true, events:ev };
+        }
+      }
     } else {
       ev.push({ t: "wait", c: p.c, r: p.r });
     }
@@ -690,9 +797,9 @@
     /* 信号衰减：一个扇区拖过 DECAY 回合后，每 DECAY_EVERY 回合扣 1 点生命（护盾挡不住），保证每局都会结束 */
     var decay = MAPS[s.mode].decay;
     if (p.hp > 0 && s.sectorTurn > decay && (s.sectorTurn - decay) % DECAY_EVERY === 0) {
-      p.hp -= 1;
-      ev.push({ t: "hurt", c: p.c, r: p.r, n: 1, cause: "decay" });
+      hurtPlayer(s, 1, ev, "decay");
     }
+    s.turnDamage = 0;
     if (p.hp <= 0) {
       s.phase = "over";
       ev.push({ t: "over" });
@@ -722,7 +829,7 @@
   }
 
   return {
-    RULES: RULES, MAPS: MAPS, DECAY_EVERY: DECAY_EVERY, COLS: COLS, FLOOR: FLOOR, WALL: WALL, PIT: PIT, DIRS: DIRS, DIR_KEYS: DIR_KEYS,
+    RULES: RULES, MAPS: MAPS, DECAY_EVERY: DECAY_EVERY, COLS: COLS, FLOOR: FLOOR, WALL: WALL, PIT: PIT, DIRS: DIRS, MOVES: MOVES, DIR_KEYS: DIR_KEYS, slamLimit: slamLimit,
     ENEMIES: ENEMIES, ENEMY_UNLOCK: ENEMY_UNLOCK, PATCHES: PATCHES,
     create: create, act: act, legal: legal, replay: replay, clone: clone, summary: summary,
     pulseCost: pulseCost, pulseOffsets: pulseOffsets, exitRecovery: exitRecovery, shouldInterrupt: shouldInterrupt,
